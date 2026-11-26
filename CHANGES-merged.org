@@ -8,7 +8,7 @@ Every other branch here is one of three things: the head of a pull request alrea
 
 Each is merged at the head its pull request has.
 
-- [[https://github.com/vedang/pdf-tools/pull/335][#335]] Handle compressed, encrypted or inside-archive PDFs (@piater).  Reviewed in [[https://github.com/vedang/pdf-tools/issues/372#issuecomment-5860194793][issue 372]]: it fixes #256, #257 and #258, and it had one bug.  Branch =fix/compressed-encrypted-pdfs= carries the two commits unchanged and four fixes and three tests on top, listed under [[*Fixes with no pull request yet][Fixes with no pull request yet]].
+- [[https://github.com/vedang/pdf-tools/pull/335][#335]] Handle compressed, encrypted or inside-archive PDFs (@piater).  Reviewed in [[https://github.com/vedang/pdf-tools/issues/372#issuecomment-5860194793][issue 372]]: it fixes #256, #257 and #258, and it had one bug.  A second bug, which that review missed, lost two hours of annotations on 2026-11-26.  Branch =fix/compressed-encrypted-pdfs= carries the two commits unchanged and five fixes and six tests on top, listed under [[*Fixes with no pull request yet][Fixes with no pull request yet]].
 - [[https://github.com/vedang/pdf-tools/pull/357][#357]] Make ~pdf-view-extract-region-image~ work again (@g-gundam).  One character; taken as it stands.  Merged from the pull request, no branch here.
 - [[https://github.com/vedang/pdf-tools/pull/361][#361]] fix(pdf-roll): don't draw a page on Emacs's region overlay (@alberti42).  Taken as it stands (branch =fix/roll-region-overlay-adoption=).
 - [[https://github.com/vedang/pdf-tools/pull/362][#362]] fix(pdf-roll): survive a revert that lands during a page render (@alberti42).  Taken as it stands (branch =fix/roll-revert-during-render=).
@@ -35,7 +35,8 @@ On =fix/compressed-encrypted-pdfs=, which also carries @piater's two commits.
 - fix(pdf-view): write through the file handlers, not through the buffer.  Saving no longer replaces the buffer, so it no longer costs the page overlays under ~pdf-view-roll-minor-mode~.
 - fix(pdf-view): give the write epa's settings from this buffer.  Saving an encrypted PDF stopped to ask for the recipients on every save.
 - fix(pdf-view): ask for ~epa-inhibit~ the way that does not warn.
-- Tests for saving a compressed, a gpg-encrypted and an in-archive document.
+- fix(pdf-view): save the document the buffer edits after a rename.  After =C-x C-w=, or a rename in dired of a PDF open in a buffer, the annotation commands changed the document under the new file name and every save wrote the one under the old name: the save reported success, marked the buffer unmodified, and the annotations were lost when the buffer was killed.  @piater's commit 1646183 dropped the line that moved ~pdf-view--server-file-name~ to the new name after a save.  Every request now names the document with ~pdf-view--server-file-name~, which moves to the new file after a save, after a revert, and at the rename itself when the buffer has no unsaved changes.
+- Tests for saving a compressed, a gpg-encrypted and an in-archive document, and for saving after =write-file= and after a rename in dired, with and without unsaved changes.
 
 ** pdf-roll
 
