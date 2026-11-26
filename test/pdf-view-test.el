@@ -301,3 +301,95 @@ The key has no passphrase, so nothing asks for one."
             (let (kill-buffer-hook) (kill-buffer))))
         (pdf-info-quit)
         (when (file-directory-p dir) (delete-directory dir t))))))
+
+;;; Saving after the buffer's file is renamed
+
+;; `write-file' and `dired-rename-file' change the name of the file a
+;; buffer visits with `set-visited-file-name', which does not run
+;; `pdf-view-mode' again.  The annotations made after the rename have to
+;; reach the file the buffer saves to.
+
+(defmacro pdf-view-test-with-renamable-pdf (var dir &rest body)
+  "Copy test.pdf to a.pdf in a new directory DIR, visit it as VAR, run BODY."
+  (declare (indent 2) (debug t))
+  `(let* ((,dir (make-temp-file "pdf-view-test-" t))
+          (,var nil))
+     (unwind-protect
+         (progn
+           ;; As `pdf-test-with-pdf' does: another test may have left the
+           ;; server dead.
+           (pdf-info-quit)
+           (pdf-info-process-assert-running t)
+           (copy-file (expand-file-name "test.pdf")
+                      (expand-file-name "a.pdf" ,dir))
+           (setq ,var (find-file-noselect (expand-file-name "a.pdf" ,dir)))
+           (with-current-buffer ,var
+             (unless (derived-mode-p 'pdf-view-mode) (pdf-view-mode)))
+           ,@body)
+       (when (buffer-live-p ,var)
+         (with-current-buffer ,var
+           (set-buffer-modified-p nil)
+           (let (kill-buffer-hook) (kill-buffer))))
+       (pdf-info-quit)
+       (delete-directory ,dir t))))
+
+(defun pdf-view-test-saved-annotation-count (file)
+  "Return how many annotations FILE holds on disk.
+
+Counts them in a copy, since the server may have FILE itself open with
+changes not saved."
+  (let ((copy (make-temp-file "pdf-view-test-" nil ".pdf")))
+    (unwind-protect
+        (progn
+          (copy-file file copy t)
+          (prog1 (length (pdf-info-getannots nil copy))
+            (pdf-info-close copy)))
+      (delete-file copy))))
+
+(defun pdf-view-test-annotate (y)
+  "Add a highlight at height Y and mark the buffer, as the commands do."
+  (pdf-info-addannot 1 (list 0.1 y 0.5 (+ y 0.05)) 'highlight)
+  (set-buffer-modified-p t))
+
+(ert-deftest pdf-view-save-after-write-file ()
+  "After `write-file', a save writes what was annotated after it."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (let ((before (length (pdf-info-getannots)))
+            (new (expand-file-name "b.pdf" dir)))
+        (pdf-view-test-annotate 0.1)
+        (write-file new)
+        (pdf-view-test-annotate 0.2)
+        (save-buffer)
+        (should (= (+ 2 before) (pdf-view-test-saved-annotation-count new)))))))
+
+(ert-deftest pdf-view-save-after-dired-rename-with-changes ()
+  "A save after a dired rename writes the changes from before and after it."
+  (require 'dired-aux)
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (let ((before (length (pdf-info-getannots)))
+            (new (expand-file-name "b.pdf" dir)))
+        (pdf-view-test-annotate 0.1)
+        (dired-rename-file (buffer-file-name) new nil)
+        (should (equal new (buffer-file-name)))
+        (pdf-view-test-annotate 0.2)
+        (save-buffer)
+        (should (= (+ 2 before) (pdf-view-test-saved-annotation-count new)))))))
+
+(ert-deftest pdf-view-save-after-dired-rename-without-changes ()
+  "A dired rename of a saved buffer moves its document to the new name.
+
+The old file is gone, so the server could not open the document under
+the old name again once it has closed it."
+  (require 'dired-aux)
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (let ((before (length (pdf-info-getannots)))
+            (new (expand-file-name "b.pdf" dir)))
+        (dired-rename-file (buffer-file-name) new nil)
+        (pdf-info-close)
+        (should (numberp (pdf-info-number-of-pages)))
+        (pdf-view-test-annotate 0.1)
+        (save-buffer)
+        (should (= (1+ before) (pdf-view-test-saved-annotation-count new)))))))
