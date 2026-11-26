@@ -622,6 +622,9 @@ the revert function, so they are run here."
               (insert-file-contents file-name))
             (write-region nil nil copy nil 'no-message))))
       (pdf-info-close)
+      ;; The file the buffer visits holds the document again, and after
+      ;; `write-file' or a rename that is a new name.
+      (setq pdf-view--server-file-name (pdf-view-buffer-file-name))
       (pdf-view-decrypt-document)
       (pdf-view-read-mode-line-data)
       (pdf-cache-read-pagesizes)

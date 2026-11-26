@@ -57,6 +57,7 @@
 (declare-function pdf-util-munch-file "pdf-util")
 (declare-function pdf-util-highlight-regexp-in-string "pdf-util")
 (declare-function pdf-view-buffer-file-name "pdf-view")
+(defvar pdf-view--server-file-name)
 
 
 
@@ -847,7 +848,11 @@ or a PDF file."
                               doc-view-buffer-file-name)
                              ((boundp 'doc-view--buffer-file-name)
                               doc-view--buffer-file-name)))
-                      (pdf-view-mode (pdf-view-buffer-file-name))
+                      ;; The name the server has the buffer's document
+                      ;; under, which stays the same when the buffer's
+                      ;; file is renamed until the document is saved.
+                      (pdf-view-mode (or pdf-view--server-file-name
+                                         (pdf-view-buffer-file-name)))
                       (t (buffer-file-name))))
         (error "Buffer is not associated with any file :%s" (buffer-name)))))
   (unless (stringp file-or-buffer)

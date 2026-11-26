@@ -359,7 +359,14 @@ regarding display of the region in the later function.")
   "Local copy of remote file or nil.")
 
 (defvar-local pdf-view--server-file-name nil
-  "The servers notion of this buffer's filename.")
+  "The servers notion of this buffer's filename.
+
+Every request about the buffer's document names it with this.
+`write-file' and a rename in dired change the name of the file the
+buffer visits, and this name follows only when the file holds the
+whole document: at once if the buffer has no unsaved changes, and
+otherwise after the next save or revert.  Until then the changes are
+in the document the server has under this name.")
 
 (defvar-local pdf-view--next-page-timer nil
   "Timer used in `pdf-view-next-page-command'.")
@@ -604,6 +611,8 @@ PNG images in Emacs buffers."
   (add-hook 'change-major-mode-hook
             #'pdf-view--forget-revert-function nil t)
   (add-hook 'kill-buffer-hook 'pdf-view-close-document nil t)
+  (add-hook 'after-set-visited-file-name-hook
+            #'pdf-view--follow-visited-file-name nil t)
   (setq pdf-view--last-shown (current-time))
   (pdf-view--start-idle-timer)
   (add-hook 'pdf-info-close-document-hook
@@ -848,15 +857,33 @@ has put the document in the buffer for Emacs to write."
             ;; old one, so the document is closed and opened again.  One
             ;; that holds the document in memory already has what the
             ;; file now holds, and the pages, their images and the names
-            ;; of the annotations all stay valid.
-            (unless (pdf-info-documents-in-memory-p)
-              (pdf-info-close pdf-view--server-file-name))
+            ;; of the annotations all stay valid -- unless the save was
+            ;; to a new name, after `write-file' or a rename: the
+            ;; document under the old name is closed, and the next
+            ;; request opens the new file.
+            (let ((saved-to (pdf-view-buffer-file-name)))
+              (unless (and (pdf-info-documents-in-memory-p)
+                           (equal saved-to pdf-view--server-file-name))
+                (pdf-info-close pdf-view--server-file-name))
+              (setq pdf-view--server-file-name saved-to))
             (when written
               (set-buffer-modified-p nil)
               (clear-visited-file-modtime)))
         (when (file-exists-p tempfile)
           (delete-file tempfile)))
       written)))
+
+(defun pdf-view--follow-visited-file-name ()
+  "Give the server the new name of the buffer's file.
+
+For `after-set-visited-file-name-hook', which `write-file' and a rename
+in dired run.  A buffer with unsaved changes keeps the old name, since
+the changes are in the document the server has under it; the next save
+writes that document to the new file and then moves to its name."
+  (unless (buffer-modified-p)
+    (when (pdf-info-running-p)
+      (pdf-info-close pdf-view--server-file-name))
+    (setq pdf-view--server-file-name (pdf-view-buffer-file-name))))
 
 (defun pdf-view-revert-buffer (&optional ignore-auto noconfirm)
   "Revert buffer while preserving current modes.
