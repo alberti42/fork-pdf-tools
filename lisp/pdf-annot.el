@@ -804,23 +804,23 @@ your unsaved annotations on that version? "
 
 (defun pdf-annot--table-restore ()
   "Push the changes not saved of the current buffer to the server.
-It is on `pdf-info-restore-document-functions', which see for the value."
+It is on `pdf-info-restore-document-functions'.  Return non-nil if the
+table had such changes: they are pushed, or the user chose to drop
+them."
   (let ((table (with-current-buffer (or (buffer-base-buffer) (current-buffer))
                  pdf-annot--table)))
     (when (and table (pdf-annot--table-pending-p table))
-      (condition-case nil
-          (if (pdf-annot--table-resync table) 'restored 'discarded)
-        (error 'pending)))))
+      (pdf-annot--table-resync table)
+      t)))
 
-(defun pdf-annot--table-pending ()
-  "Return `pending' if the current buffer has changes no server holds.
-It is on `pdf-info-restore-pending-functions'."
+(defun pdf-annot--table-unrestored-p ()
+  "Return non-nil if the current buffer has changes no server holds.
+It is on `pdf-info-unrestored-document-functions'."
   (let ((table (with-current-buffer (or (buffer-base-buffer) (current-buffer))
                  pdf-annot--table)))
     (and table
          (not (pdf-annot--table-valid-p table))
-         (pdf-annot--table-pending-p table)
-         'pending)))
+         (pdf-annot--table-pending-p table))))
 
 (defun pdf-annot--table-prepare (file-or-buffer)
   "Read the table of FILE-OR-BUFFER, if it is not read yet.
@@ -907,7 +907,8 @@ annotations anew when it opens the document again."
 (add-hook 'pdf-info-annotation-change-functions #'pdf-annot--table-note-change)
 (add-hook 'after-save-hook #'pdf-annot--table-mark-saved)
 (add-hook 'pdf-info-restore-document-functions #'pdf-annot--table-restore)
-(add-hook 'pdf-info-restore-pending-functions #'pdf-annot--table-pending)
+(add-hook 'pdf-info-unrestored-document-functions
+          #'pdf-annot--table-unrestored-p)
 (add-hook 'pdf-info-close-document-hook #'pdf-annot--table-forget)
 
 ;; * ================================================================== *

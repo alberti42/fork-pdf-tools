@@ -93,6 +93,7 @@ The buffer is modified exactly when the table has a change not saved.  The annot
    - Otherwise an annotation of the file that matches nothing is a bug: it is added again, Emacs warns and asks for a report, and the buffer stays modified.
    - An edit is pushed with the properties that differ and that epdfinfo can set; a markup annotation's edges follow its markup edges.
    - No command runs the resync by hand.
+   - After a crash the server starts again without asking, whatever ~pdf-info-restart-process~ says: the user has work to restore.  After 3 crashes within 60 seconds it does not; the changes stay in Emacs, and =M-x pdf-info-restart-server= restores them.  A buffer whose changes the table cannot push still gets fix A's reload.
 4. Auto-save: the changes not saved are written to the buffer's auto-save file as Lisp data, and =M-x recover-file= pushes them with the resync.  This removes the loss after an Emacs crash.
 
 * Separate from this design

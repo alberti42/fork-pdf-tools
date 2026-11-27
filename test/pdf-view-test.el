@@ -892,6 +892,7 @@ buffer is reloaded from its file and marked unmodified."
     (with-current-buffer buffer
       (let ((before (length (pdf-info-getannots)))
             (pdf-info-restore-document-functions nil)
+            (pdf-info--crash-times nil)
             (pdf-info-restart-process t)
             (warning-minimum-log-level :debug))
         (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
@@ -921,15 +922,17 @@ buffer is reloaded from its file and marked unmodified."
         (should (buffer-modified-p))))))
 
 (ert-deftest pdf-view-server-crash-without-restart ()
-  "With `pdf-info-restart-process' nil, the buffer is marked unmodified.
+  "After the crash limit, the buffer is marked unmodified.
 
 Here the changes cannot be restored, as without pdf-annot's table.  The
-server stays dead, so the buffer cannot be reloaded; the warning says
-how to reload it."
+server is not started again, so the buffer cannot be reloaded; the
+warning says how to reload it."
   (pdf-view-test-with-renamable-pdf buffer dir
     (with-current-buffer buffer
-      (let ((pdf-info-restart-process nil)
+      (let ((pdf-info--crash-limit '(1 . 60))
+            (pdf-info--crash-times nil)
             (pdf-info-restore-document-functions nil)
+            (pdf-info-unrestored-document-functions nil)
             (warning-minimum-log-level :debug))
         (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
         (pdf-view-test-annotate 0.1)

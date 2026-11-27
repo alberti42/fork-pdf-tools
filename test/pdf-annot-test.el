@@ -162,6 +162,8 @@ visits the new one."
   (declare (indent 0) (debug t))
   `(let* ((dir (make-temp-file "pdf-annot-test-" t))
           (file (expand-file-name "a.pdf" dir))
+          ;; The crashes of earlier tests do not count.
+          (pdf-info--crash-times nil)
           buffer)
      (unwind-protect
          (progn
@@ -391,18 +393,32 @@ before the crash deletes one after it."
       (should (= 1 (length (pdf-info-getannots 1))))
       (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table))))))
 
-(ert-deftest pdf-annot-resync-waits-for-the-server ()
-  "If the server does not restart, the changes stay in Emacs, and go to
-the next server that starts."
+(ert-deftest pdf-annot-resync-restarts-without-asking ()
+  "After a crash, the server starts again without asking, whatever
+`pdf-info-restart-process' says, and gets the changes."
   (pdf-annot-test-with-copy
-    (let* ((pdf-info-restart-process nil)
-           (warning-minimum-log-level :debug)
+    (let ((pdf-info-restart-process nil)
+          (unsaved (progn (pdf-annot-test-make-changes)
+                          (pdf-annot-test-unsaved))))
+      (pdf-annot-test-crash)
+      (should (pdf-info-running-p))
+      (should (equal unsaved (pdf-annot-test-unsaved)))
+      (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table))))))
+
+(ert-deftest pdf-annot-resync-stops-after-the-crash-limit ()
+  "After `pdf-info--crash-limit' crashes, the server is not started
+again; the changes stay in Emacs until it is started by hand."
+  (pdf-annot-test-with-copy
+    (let* ((warning-minimum-log-level :debug)
            (expected (pdf-annot-test-make-changes)))
+      (pdf-annot-test-crash)
+      (pdf-annot-test-crash)
+      (should (pdf-info-running-p))
       (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
       (pdf-annot-test-crash)
       (should-not (pdf-info-running-p))
       (should (buffer-modified-p))
-      (should (string-match-p "kept"
+      (should (string-match-p "kept in Emacs"
                               (with-current-buffer "*Warnings*" (buffer-string))))
       (pdf-info-restart-server)
       (dotimes (_ 10) (accept-process-output nil 0.05))
@@ -413,7 +429,7 @@ the next server that starts."
 (ert-deftest pdf-annot-resync-before-a-save ()
   "A save while the changes wait for a server pushes them first."
   (pdf-annot-test-with-copy
-    (let ((expected (let ((pdf-info-restart-process nil))
+    (let ((expected (let ((pdf-info--crash-limit '(1 . 60)))
                       (prog1 (pdf-annot-test-make-changes)
                         (pdf-annot-test-crash)))))
       (let ((pdf-info-restart-process t))
