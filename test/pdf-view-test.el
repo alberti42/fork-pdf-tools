@@ -791,3 +791,32 @@ program's version on disk and the buffer modified."
         (should (string-match-p "has changed since visited or saved" asked))
         (should (= (+ 2 before) (pdf-view-test-saved-annotation-count file)))
         (should (buffer-modified-p)))))))
+
+;;; Killing a buffer that shares its document
+
+(ert-deftest pdf-view-kill-indirect-buffer-keeps-the-document ()
+  "Killing an indirect buffer leaves the base buffer's annotations to save.
+
+The two buffers share one document in the server."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (let ((before (length (pdf-info-getannots))))
+        (pdf-view-test-annotate 0.1)
+        (kill-buffer (clone-indirect-buffer nil nil))
+        (save-buffer)
+        (should (= (1+ before)
+                   (pdf-view-test-saved-annotation-count (buffer-file-name))))))))
+
+(ert-deftest pdf-view-kill-base-buffer-closes-the-document ()
+  "Killing a base buffer closes the document, though its indirect buffer used it.
+
+Emacs kills the indirect buffer with the base buffer, so no buffer uses
+the document after that."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (let ((file (with-current-buffer buffer (buffer-file-name))))
+      (with-current-buffer buffer
+        (clone-indirect-buffer nil nil)
+        (let ((pdf-info-asynchronous nil))
+          (kill-buffer)))
+      ;; `pdf-info-close' returns t only for a document still open.
+      (should-not (pdf-info-close file)))))
