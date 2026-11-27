@@ -447,3 +447,33 @@ middle of a redisplay."
       (should (pdf-info-running-p))
       (should-not (eq pid (process-id (pdf-info-process))))
       (should (= 6 (pdf-info-number-of-pages))))))
+
+(ert-deftest pdf-info-annotation-color-survives-a-save ()
+  "An annotation's color reads back the same from the saved file.
+
+The file stores each channel as a fraction of 1.  epdfinfo used to put
+#ff at 0xff00/0xffff of the 16-bit range, and the color read back from
+the file was #fe."
+  (let* ((copy (make-temp-file "pdf-info-test-" nil ".pdf"))
+         saved)
+    (unwind-protect
+        (progn
+          (pdf-info-quit nil t)
+          (pdf-info-process-assert-running t)
+          (copy-file (expand-file-name "test.pdf") copy t)
+          (dotimes (v 256)
+            (let ((a (pdf-info-addannot 1 (list 0.1 0.1 0.2 0.2) 'text nil copy)))
+              (pdf-info-editannot (alist-get 'id a)
+                                  `((color . ,(format "#%02x%02x%02x" v 0 (- 255 v))))
+                                  copy)))
+          (setq saved (pdf-info-save copy))
+          (let ((colors (mapcar (lambda (a) (alist-get 'color a))
+                                (cl-remove-if-not
+                                 (lambda (a) (eq 'text (alist-get 'type a)))
+                                 (pdf-info-getannots 1 saved)))))
+            (should (= 256 (length colors)))
+            (dotimes (v 256)
+              (should (member (format "#%02x%02x%02x" v 0 (- 255 v)) colors)))))
+      (pdf-info-close copy)
+      (when saved (pdf-info-close saved) (delete-file saved))
+      (delete-file copy))))

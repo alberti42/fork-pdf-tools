@@ -1232,9 +1232,11 @@ command_arg_parse_arg (const epdfinfo_t *ctx, const char *arg,
         cerror_if_not ((strlen (arg) == 7
                         && 3 == sscanf (arg, "#%2x%2x%2x", &r, &g, &b)),
                        error_msg, "Invalid color: %s", arg);
-        cmd_arg->value.color.red = r << 8;
-        cmd_arg->value.color.green = g << 8;
-        cmd_arg->value.color.blue = b << 8;
+        /* 0xff is 0xffff: the file stores the fraction of 0xffff, and
+           0xff00 read back from it is 0xfe. */
+        cmd_arg->value.color.red = r * 257;
+        cmd_arg->value.color.green = g * 257;
+        cmd_arg->value.color.blue = b * 257;
       }
       break;
     case ARG_INVALID:
