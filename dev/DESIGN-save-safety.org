@@ -58,7 +58,9 @@ The write function writes the file with ~write-region~ (=lisp/pdf-view.el:845=),
 
 Decided: write to a temporary file in the same directory and rename it over the target.  A rename within one file system is atomic, so the file is either the old version or the new one.  The temporary file has to be in the target's directory, since a rename across file systems is a copy.  Like ~file-precious-flag~, this replaces the file, so hard links to it and ownership other than the user's are not kept.  The write has to keep going through ~file-name-handler-alist~, so a compressed or encrypted PDF is still written as such.
 
-Open: a backup of the previous version.  It protects against writing the wrong document, which the atomic write does not.  It would not have saved the annotations on 2026-11-26: the version before each save had none either.  To be discussed with the restore offer of A.
+A backup of the previous version protects against writing the wrong document, which the atomic write does not.  It would not have saved the annotations on 2026-11-26: the version before each save had none either.
+
+Decided 2026-11-27: the write function calls ~backup-buffer~ itself, so a PDF is backed up as Emacs backs up other files, following ~make-backup-files~, ~backup-inhibited~, ~backup-directory-alist~ and ~version-control~.  No option of its own: the README tells how to have backups of PDFs only, or of all files but PDFs, by setting ~make-backup-files~ or ~backup-inhibited~ locally from ~pdf-view-mode-hook~.  ~file-precious-flag~ is bound around the call, so the backup is made by copying: renamed away, the file would be gone if the write then failed.  As for other files, the backup holds the file as it was before the first save of the buffer.
 
 * Checked, no change needed
 
@@ -74,5 +76,5 @@ Each item is a branch from =merged=, with tests that reproduce the failure first
 1. B: record the modification time after a save.  Small; decide the behaviour on a mismatch first.
 2. C: do not close a document another buffer uses.  Small.
 3. A: warn and reload after epdfinfo dies.  Small; replaced later by the journal.
-4. E: the atomic write.  The backup is decided separately.
+4. E: the atomic write, then the backup.
 5. The annotation journal, in the stages of its design.
