@@ -944,12 +944,36 @@ the server is asked only for their hotspots."
               (pdf-info-close))
             (setq pdf-view--idle-closed t))))))))
 
+(defun pdf-view--document-used-elsewhere-p ()
+  "Return non-nil if another live PDF buffer uses this buffer's document.
+
+The indirect buffers of this buffer do not count: Emacs kills them with
+it."
+  (let ((file (ignore-errors (pdf-info--normalize-file-or-buffer nil)))
+        (this (current-buffer)))
+    (and file
+         (cl-some (lambda (buffer)
+                    (and (not (eq buffer this))
+                         (not (eq (buffer-base-buffer buffer) this))
+                         (with-current-buffer buffer
+                           (and (derived-mode-p 'pdf-view-mode)
+                                (equal file
+                                       (ignore-errors
+                                         (pdf-info--normalize-file-or-buffer
+                                          nil)))))))
+                  (buffer-list)))))
+
 (defun pdf-view-close-document ()
   "Return immediately after closing document.
 
 This function always succeeds.  See also `pdf-info-close', which
-does not return immediately."
-  (when (pdf-info-running-p)
+does not return immediately.
+
+The document stays open while another buffer uses it: an indirect
+buffer shares its base buffer's document, with the annotations not
+saved yet."
+  (when (and (pdf-info-running-p)
+             (not (pdf-view--document-used-elsewhere-p)))
     (let ((pdf-info-asynchronous 'ignore))
       (ignore-errors
         (pdf-info-close)))))
