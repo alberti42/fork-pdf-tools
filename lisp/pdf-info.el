@@ -422,7 +422,7 @@ EVENT is as for a process sentinel.  When epdfinfo dies without being
 quit or killed, the annotations not saved yet exist nowhere.  The PDF
 buffers that used PROCESS and were modified are recovered by
 `pdf-info--recover-buffers', from a timer: the sentinel may run while a
-request waits for its answer."
+request waits for its answer.  Without such buffers, Emacs only warns."
   (unless (or (process-get process 'pdf-info-expected-exit)
               (process-live-p process))
     (let ((buffers (cl-remove-if-not
@@ -430,9 +430,18 @@ request waits for its answer."
                       (eq process (with-current-buffer buffer
                                     (pdf-info-process))))
                     (pdf-info-unsaved-pdf-buffers))))
-      (when buffers
-        (run-at-time 0 nil #'pdf-info--recover-buffers
-                     buffers (car (split-string event "\n" t)))))))
+      (run-at-time 0 nil
+                   (if buffers #'pdf-info--recover-buffers #'pdf-info--warn-died)
+                   buffers (car (split-string event "\n" t))))))
+
+(defun pdf-info--warn-died (_buffers event)
+  "Warn that the server died with EVENT, while no buffer had unsaved changes."
+  (display-warning
+   'pdf-tools
+   (format "The epdfinfo server died (%s).  It is started again at the next \
+request; no unsaved changes were lost."
+           event)
+   :warning))
 
 (defvar pdf-info-restore-document-functions nil
   "Functions that push the unsaved changes of a PDF buffer to the server.
@@ -545,9 +554,13 @@ Emacs."
                         pdf-info--crash-times)))
   (if (>= (length pdf-info--crash-times) (car pdf-info--crash-limit))
       (let ((kept (cl-remove-if-not #'pdf-info--unrestored-p buffers))
-            (prefix (format "The epdfinfo server died (%s), %d times in %d \
+            (prefix (format "The epdfinfo server died (%s), %s in %d \
 seconds, and is not started again.  "
-                            event (length pdf-info--crash-times)
+                            event
+                            (if (= 1 (length pdf-info--crash-times))
+                                "once"
+                              (format "%d times"
+                                      (length pdf-info--crash-times)))
                             (cdr pdf-info--crash-limit))))
         (when kept
           (display-warning
