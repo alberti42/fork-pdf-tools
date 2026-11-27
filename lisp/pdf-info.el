@@ -143,6 +143,11 @@ then, a request to the server signals an error."
                  (const :tag "Restart silently" t)
                  (const :tag "Always ask" ask)))
 
+(defvar pdf-info--stopped nil
+  "Why the server is no longer started, or nil.
+After crashes, `pdf-info-process-assert-running' signals an error
+instead of starting it, until `pdf-info-restart-server' starts it.")
+
 (defvar pdf-info--restart-declined nil
   "Non-nil if you answered no to restarting the epdfinfo server.
 
@@ -374,6 +379,9 @@ error."
     (when (pdf-info-process)
       (tq-close pdf-info--queue)
       (setq pdf-info--queue nil))
+    (when pdf-info--stopped
+      (error "%s  M-x pdf-info-restart-server starts it again"
+             pdf-info--stopped))
     (unless (or force
                 (eq pdf-info--queue t)
                 (and (eq pdf-info-restart-process 'ask)
@@ -537,14 +545,56 @@ the buffer with M-x revert-buffer."
                   (error-message-string err))
           :error))))))
 
+(defvar pdf-info-keep-unrestored-functions nil
+  "Functions that keep the unsaved changes of a PDF buffer in a file.
+
+They are called, with the buffer current, when the server that held the
+changes died and is not started again.  Each returns the file it wrote
+the changes to, or nil.  pdf-annot writes them to an .eld file and
+shows it.")
+
+(defun pdf-info--give-up (buffers reason)
+  "Stop starting the server, and keep the changes of BUFFERS.
+
+REASON says why, as a sentence.  The changes that can be pushed to a
+server later stay in Emacs, and the functions of
+`pdf-info-keep-unrestored-functions' write them to a file each.  The
+other buffers are marked unmodified and reloaded, which fails while the
+server is stopped, and warns."
+  (setq pdf-info--stopped reason)
+  (let* ((kept (cl-remove-if-not #'pdf-info--unrestored-p buffers))
+         (files (mapcar (lambda (buffer)
+                          (with-current-buffer buffer
+                            (run-hook-with-args-until-success
+                             'pdf-info-keep-unrestored-functions)))
+                        kept))
+         (lost (cl-set-difference buffers kept)))
+    (when kept
+      (display-warning
+       'pdf-tools
+       (format "%s  It is not started again until M-x \
+pdf-info-restart-server, which also restores the unsaved annotations of \
+these PDF buffers.  They are kept in Emacs, and written to these files: \
+%s."
+               reason
+               (mapconcat (lambda (buffer-file)
+                            (format "%s in %s"
+                                    (pdf-info--buffer-link (car buffer-file))
+                                    (or (cdr buffer-file) "no file")))
+                          (cl-mapcar #'cons kept files)
+                          ", "))
+       :error))
+    (when lost
+      (pdf-info--reload-lost-buffers lost (concat reason "  ")))))
+
 (defun pdf-info--recover-buffers (buffers event)
   "Start the server again and restore the changes of BUFFERS.
 
 BUFFERS had unsaved changes in the server, which died with EVENT.  The
 server is started without asking, whatever `pdf-info-restart-process'
 says: the user has work to restore.  After `pdf-info--crash-limit'
-crashes, it is not, and the changes that can be pushed later stay in
-Emacs."
+crashes, or if it cannot be started, Emacs gives up: see
+`pdf-info--give-up'."
   (setq buffers (cl-remove-if-not #'buffer-live-p buffers))
   (let ((now (float-time)))
     (push now pdf-info--crash-times)
@@ -553,38 +603,24 @@ Emacs."
                           (> (- now time) (cdr pdf-info--crash-limit)))
                         pdf-info--crash-times)))
   (if (>= (length pdf-info--crash-times) (car pdf-info--crash-limit))
-      (let ((kept (cl-remove-if-not #'pdf-info--unrestored-p buffers))
-            (prefix (format "The epdfinfo server died (%s), %s in %d \
-seconds, and is not started again.  "
-                            event
-                            (if (= 1 (length pdf-info--crash-times))
-                                "once"
-                              (format "%d times"
-                                      (length pdf-info--crash-times)))
-                            (cdr pdf-info--crash-limit))))
-        (when kept
-          (display-warning
-           'pdf-tools
-           (format "%sThe unsaved annotations of these PDF buffers are kept \
-in Emacs: %s.  M-x pdf-info-restart-server starts the server and \
-restores them."
-                   prefix (mapconcat #'pdf-info--buffer-link kept ", "))
-           :error))
-        (when (cl-set-difference buffers kept)
-          (pdf-info--reload-lost-buffers (cl-set-difference buffers kept)
-                                         prefix)))
+      (pdf-info--give-up
+       buffers
+       (format "The epdfinfo server died (%s), %s in %d seconds."
+               event
+               (if (= 1 (length pdf-info--crash-times))
+                   "once"
+                 (format "%d times" (length pdf-info--crash-times)))
+               (cdr pdf-info--crash-limit)))
     (condition-case err
-        (progn
-          (pdf-info-process-assert-running t)
-          (pdf-info--restore-buffers buffers event))
+        (pdf-info-process-assert-running t)
       (error
-       (display-warning
-        'pdf-tools
+       (pdf-info--give-up
+        buffers
         (format "The epdfinfo server died (%s) and could not be started \
-again: %s.  The unsaved annotations are kept in Emacs where they can \
-be; M-x pdf-info-restart-server restores them."
-                event (error-message-string err))
-        :error)))))
+again: %s."
+                event (error-message-string err)))))
+    (when (pdf-info-running-p)
+      (pdf-info--restore-buffers buffers event))))
 
 (defun pdf-info--restore-pending ()
   "Push the changes that waited for a server, now that one started."
@@ -1850,6 +1886,9 @@ Do not restart while a PDF buffer has unsaved changes, which would be
 lost; display a warning naming those buffers instead."
   (interactive)
   (when (pdf-info-quit)
+    ;; The one way to start a server Emacs gave up on after crashes.
+    (setq pdf-info--stopped nil
+          pdf-info--crash-times nil)
     (pdf-info-process-assert-running t)
     (message "Restarted the epdfinfo server, version %s"
              (or pdf-info--server-version "older than 1.0.0"))))

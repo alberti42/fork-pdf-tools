@@ -954,6 +954,7 @@ warning says how to reload it."
     (with-current-buffer buffer
       (let ((pdf-info--crash-limit '(1 . 60))
             (pdf-info--crash-times nil)
+            (pdf-info--stopped nil)
             (pdf-info-restore-document-functions nil)
             (pdf-info-unrestored-document-functions nil)
             (warning-minimum-log-level :debug))

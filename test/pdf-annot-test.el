@@ -164,6 +164,7 @@ visits the new one."
           (file (expand-file-name "a.pdf" dir))
           ;; The crashes of earlier tests do not count.
           (pdf-info--crash-times nil)
+          (pdf-info--stopped nil)
           buffer)
      (unwind-protect
          (progn
@@ -189,7 +190,7 @@ visits the new one."
 
 (ert-deftest pdf-annot-unsaved-changes-are-recorded ()
   "The table records each annotation added, edited or deleted since the
-last save, the deleted ones and the edited ones as the file has them."
+last save, with the version on file of the deleted and edited ones."
   (pdf-annot-test-with-copy
     (let ((a (pdf-annot-test-add 1 0.1))
           (b (pdf-annot-test-add 2 0.2)))
@@ -201,7 +202,7 @@ last save, the deleted ones and the edited ones as the file has them."
       (should (equal '((edited 1 highlight) (added 3 highlight)
                        (deleted 2 highlight))
                      (pdf-annot-test-unsaved)))
-      ;; The edited one as the file has it.
+      ;; The version on file of the edited one.
       (should (equal ""
                      (alist-get 'contents
                                 (nth 2 (assq 'edited (pdf-annot--table-unsaved
@@ -405,35 +406,100 @@ before the crash deletes one after it."
       (should (equal unsaved (pdf-annot-test-unsaved)))
       (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table))))))
 
+(defun pdf-annot-test-bytes (file)
+  "Return the bytes of FILE."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally file)
+    (buffer-string)))
+
 (ert-deftest pdf-annot-resync-stops-after-the-crash-limit ()
   "After `pdf-info--crash-limit' crashes, the server is not started
-again; the changes stay in Emacs until it is started by hand."
+again, by a save or any other request, until M-x pdf-info-restart-server.
+The changes stay in Emacs, and are written to an .eld file, shown."
   (pdf-annot-test-with-copy
     (let* ((warning-minimum-log-level :debug)
-           (expected (pdf-annot-test-make-changes)))
+           ;; Else a request would start the server: only the stop keeps
+           ;; it down.
+           (pdf-info-restart-process t)
+           (file (buffer-file-name))
+           (expected (pdf-annot-test-make-changes))
+           (on-disk (pdf-annot-test-bytes file))
+           (eld (concat file ".unsaved-annotations.eld")))
       (pdf-annot-test-crash)
       (pdf-annot-test-crash)
       (should (pdf-info-running-p))
+      (should-not (file-exists-p eld))
       (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
       (pdf-annot-test-crash)
       (should-not (pdf-info-running-p))
       (should (buffer-modified-p))
-      (should (string-match-p "kept in Emacs"
+      (should (string-match-p (regexp-quote eld)
                               (with-current-buffer "*Warnings*" (buffer-string))))
+      ;; The file is written and shown.
+      (should (file-exists-p eld))
+      (should (find-buffer-visiting eld))
+      ;; No request starts the server, not a save either, which leaves
+      ;; the file as it was.
+      (should-error (pdf-info-number-of-pages))
+      (should-error (save-buffer))
+      (should-not (pdf-info-running-p))
+      (should (equal on-disk (pdf-annot-test-bytes file)))
       (pdf-info-restart-server)
       (dotimes (_ 10) (accept-process-output nil 0.05))
       (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table)))
       (save-buffer)
-      (should (equal expected (pdf-annot-test-saved-file (buffer-file-name)))))))
+      (should (equal expected (pdf-annot-test-saved-file file)))
+      (kill-buffer (find-buffer-visiting eld)))))
+
+(ert-deftest pdf-annot-unsaved-changes-written-and-applied ()
+  "The unsaved changes written to a file put back the same changes."
+  (pdf-annot-test-with-copy
+    (let* ((expected (pdf-annot-test-make-changes))
+           (unsaved (pdf-annot-test-unsaved))
+           (eld (make-temp-file "pdf-annot-test-" nil ".eld")))
+      (unwind-protect
+          (progn
+            (pdf-annot-write-unsaved eld)
+            (revert-buffer t t)
+            (should-not (pdf-annot-test-unsaved))
+            (should-not (pdf-annot-apply-unsaved eld))
+            (should (equal unsaved (pdf-annot-test-unsaved)))
+            (should (buffer-modified-p))
+            (save-buffer)
+            (should (equal expected (pdf-annot-test-saved-file (buffer-file-name)))))
+        (delete-file eld)))))
+
+(ert-deftest pdf-annot-unsaved-file-has-a-format-version ()
+  "A file of a format newer than this pdf-tools reads is refused."
+  (pdf-annot-test-with-copy
+    (let ((eld (make-temp-file "pdf-annot-test-" nil ".eld")))
+      (unwind-protect
+          (progn
+            (pdf-annot-test-make-changes)
+            (pdf-annot-write-unsaved eld)
+            (with-temp-buffer
+              (insert-file-contents eld)
+              (should (search-forward ":pdf-tools-unsaved-annotations 1"
+                                      nil t)))
+            (with-temp-file eld
+              (insert "(:pdf-tools-unsaved-annotations 99 :file \"x\" :changes nil)"))
+            (should-error (pdf-annot-apply-unsaved eld) :type 'user-error))
+        (delete-file eld)))))
 
 (ert-deftest pdf-annot-resync-before-a-save ()
-  "A save while the changes wait for a server pushes them first."
+  "A save right after M-x pdf-info-restart-server, before the timer
+that pushes the changes ran, pushes them first."
   (pdf-annot-test-with-copy
     (let ((expected (let ((pdf-info--crash-limit '(1 . 60)))
                       (prog1 (pdf-annot-test-make-changes)
                         (pdf-annot-test-crash)))))
-      (let ((pdf-info-restart-process t))
-        (save-buffer))
+      (when (find-buffer-visiting (concat (buffer-file-name)
+                                          ".unsaved-annotations.eld"))
+        (kill-buffer (find-buffer-visiting
+                      (concat (buffer-file-name) ".unsaved-annotations.eld"))))
+      (pdf-info-restart-server)
+      (save-buffer)
       (should (equal expected (pdf-annot-test-saved-file (buffer-file-name)))))))
 
 (defun pdf-annot-test-other-program-writes (file)
@@ -508,7 +574,7 @@ it again, and the buffer stays modified."
       (let ((a (pdf-annot-test-add 1 0.1)))
         (save-buffer)
         (pdf-annot-test-add 3 0.3)
-        ;; Make the table's file version of A differ from the file.
+        ;; Make the version on file the table keeps for A differ from the file.
         (let* ((table (pdf-annot--table (current-buffer)))
                (number (gethash (pdf-annot-get-id a)
                                 (pdf-annot--table-numbers table))))
