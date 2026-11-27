@@ -1817,6 +1817,11 @@ function that made the change.  The operation is `unknown' when the
 request is asynchronous: the function returns before the server
 answers.")
 
+(defvar pdf-info-before-annotation-change-functions nil
+  "Functions called before each change of an annotation in the server.
+Each is called with one argument, FILE-OR-BUFFER, the document, as given
+to the function that makes the change.")
+
 (defun pdf-info--annotation-changed (operation value file-or-buffer)
   "Run `pdf-info-annotation-change-functions' for OPERATION and VALUE.
 FILE-OR-BUFFER is the document."
@@ -1837,6 +1842,8 @@ returns."
   (when (consp file-or-buffer)
     (push file-or-buffer markup-edges)
     (setq file-or-buffer nil))
+  (run-hook-with-args 'pdf-info-before-annotation-change-functions
+                      file-or-buffer)
   (let ((annotation
          (apply
           #'pdf-info-query
@@ -1859,6 +1866,8 @@ ID should be a symbol, which was previously returned in a
 `pdf-info-getannots' query.  Signal an error, if annotation ID
 does not exist."
   (pdf-info-assert-writable-annotations)
+  (run-hook-with-args 'pdf-info-before-annotation-change-functions
+                      file-or-buffer)
   (prog1 (pdf-info-query
           'delannot
           (pdf-info--normalize-file-or-buffer file-or-buffer)
@@ -1903,6 +1912,8 @@ The server must support modifying annotations for this to work."
               (t
                (list (car elt) (cdr elt)))))
           modifications)))
+    (run-hook-with-args 'pdf-info-before-annotation-change-functions
+                        file-or-buffer)
     (let ((annotation
            (apply #'pdf-info-query
                   'editannot

@@ -434,7 +434,14 @@ Setting this after the package was loaded has no effect."
 ;; asked for, and read again once the server has closed the document or
 ;; the server process it was read from is gone, since the server then
 ;; names the annotations anew.  A rename keeps the table: the server
-;; renames the open document (see `pdf-info-rename').  Every change goes
+;; renames the open document (see `pdf-info-rename').
+;;
+;; The table also keeps each annotation of the file as the file has it.
+;; From that follow the changes not saved yet: an annotation the file
+;; does not have was added, one that differs from the file's was
+;; edited, and the file's annotations deleted since the save are kept
+;; aside.  The buffer is modified exactly when there are such changes.
+;; Stage 2 of the design.  Every change goes
 ;; through `pdf-info-addannot', `pdf-info-delannot' or
 ;; `pdf-info-editannot', whoever calls them, and they report it with
 ;; `pdf-info-annotation-change-functions'.  See
@@ -443,17 +450,26 @@ Setting this after the package was loaded has no effect."
 (cl-defstruct (pdf-annot--table
                (:constructor pdf-annot--table-make (process))
                (:copier nil))
-  "The annotations of a buffer's document, as the server has them."
-  (process nil :documentation "The server process the table was read from.")
-  (counter 0 :documentation "The last number given to an annotation.")
-  (annotations (make-hash-table)
-               :documentation "Number to annotation, as the server last \
-returned it.")
-  (numbers (make-hash-table :test #'eq)
-           :documentation "Id to number.")
-  (pages (make-hash-table)
-         :documentation "Page to the numbers of its annotations, in the \
-order the server lists them."))
+  "The annotations of a buffer's document, as the server has them.
+
+PROCESS is the server process the table was read from.  COUNTER is the
+last number given to an annotation.  ANNOTATIONS maps a number to the
+annotation as the server last returned it, NUMBERS an id to its number,
+and PAGES a page to the numbers of its annotations, in the order the
+server lists them.  SAVED maps a number to the annotation as the file
+has it, for the annotations the file has, and DELETED lists the
+annotations of the file deleted since the last save, as (NUMBER .
+ANNOTATION), ANNOTATION as the file has it.  COMPLETE is non-nil if the
+table knows every change not saved: it was read while the buffer had
+none, or the buffer was saved since."
+  (process nil)
+  (counter 0)
+  (annotations (make-hash-table))
+  (numbers (make-hash-table :test #'eq))
+  (pages (make-hash-table))
+  (saved (make-hash-table))
+  (deleted nil)
+  (complete nil))
 
 (defvar-local pdf-annot--table nil
   "The `pdf-annot--table' of the buffer's document, or nil.
@@ -498,9 +514,59 @@ The current buffer is the one TABLE belongs to."
                            (pdf-info-getannots)))
             (table (pdf-annot--table-make (pdf-info-process))))
         (dolist (a annotations)
-          (pdf-annot--table-insert table a t))
+          (puthash (pdf-annot--table-insert table a t) (copy-tree a)
+                   (pdf-annot--table-saved table)))
+        ;; Read while the buffer has unsaved changes, the table takes
+        ;; them for what the file has.
+        (setf (pdf-annot--table-complete table) (not (buffer-modified-p)))
         (setq pdf-annot--table table)))
     pdf-annot--table))
+
+(defun pdf-annot--table-unsaved (table)
+  "Return the changes of TABLE not saved yet.
+Each is a list (STATUS NUMBER ANNOTATION).  STATUS is `added' or
+`edited', and ANNOTATION as the server has it, or `deleted', and
+ANNOTATION as the file has it, ANNOTATION a copy.  The added and edited
+ones come in page order, then the deleted ones."
+  (let ((saved (pdf-annot--table-saved table))
+        (annotations (pdf-annot--table-annotations table))
+        pages changes)
+    (maphash (lambda (page _) (push page pages))
+             (pdf-annot--table-pages table))
+    (cl-loop for page in (sort pages #'<)
+             do (dolist (number (gethash page (pdf-annot--table-pages table)))
+                  (let ((a (gethash number annotations))
+                        (file (gethash number saved)))
+                    (cond
+                     ((null file)
+                      (push (list 'added number (copy-tree a)) changes))
+                     ((not (equal a file))
+                      (push (list 'edited number (copy-tree file)) changes))))))
+    (nconc (nreverse changes)
+           (mapcar (pcase-lambda (`(,number . ,a))
+                     (list 'deleted number (copy-tree a)))
+                   (reverse (pdf-annot--table-deleted table))))))
+
+(defun pdf-annot--table-update-modified (table)
+  "Set the buffer's modified flag from TABLE's changes not saved.
+A TABLE that does not know every such change only sets it."
+  (if (pdf-annot--table-complete table)
+      (set-buffer-modified-p (and (pdf-annot--table-unsaved table) t))
+    (set-buffer-modified-p t)))
+
+(defun pdf-annot--table-mark-saved ()
+  "Take the annotations of the table as what the file has now.
+It is on `after-save-hook'."
+  (when (pdf-annot--table-buffer-p (current-buffer))
+    (with-current-buffer (or (buffer-base-buffer) (current-buffer))
+      (let ((table pdf-annot--table))
+        (when table
+          (let ((saved (pdf-annot--table-saved table)))
+            (clrhash saved)
+            (maphash (lambda (number a) (puthash number (copy-tree a) saved))
+                     (pdf-annot--table-annotations table)))
+          (setf (pdf-annot--table-deleted table) nil
+                (pdf-annot--table-complete table) t))))))
 
 (defun pdf-annot--table-getannots (table pages)
   "Return the annotations of TABLE on PAGES, in the server's order.
@@ -537,11 +603,21 @@ FILE-OR-BUFFER is as given to the functions of pdf-info."
            (pdf-info--document-buffer file-or-buffer)))))
     (and (pdf-annot--table-buffer-p buffer) buffer)))
 
+(defun pdf-annot--table-prepare (file-or-buffer)
+  "Read the table of FILE-OR-BUFFER, if it is not read yet.
+It is on `pdf-info-before-annotation-change-functions': the table has to
+know the document before a change, to tell the change from what the file
+has."
+  (let ((buffer (pdf-annot--table-document-buffer file-or-buffer)))
+    (when buffer
+      (pdf-annot--table buffer))))
+
 (defun pdf-annot--table-note-change (operation value file-or-buffer)
   "Record in the table a change the server made.
 It is on `pdf-info-annotation-change-functions', which see for
-OPERATION, VALUE and FILE-OR-BUFFER.  A change the table cannot place
-drops the table, which is then read again."
+OPERATION, VALUE and FILE-OR-BUFFER.  Then set the buffer's modified
+flag from the changes not saved.  A change the table cannot place drops
+the table, which is then read again, and marks the buffer modified."
   (let ((buffer (pdf-annot--table-document-buffer file-or-buffer)))
     (when buffer
       (with-current-buffer (or (buffer-base-buffer buffer) buffer)
@@ -552,24 +628,32 @@ drops the table, which is then read again."
                                          (alist-get 'id value)
                                        value)
                                      (pdf-annot--table-numbers table)))))
-          (when table
-            (pcase operation
-              ('add (pdf-annot--table-insert table value))
-              ((guard (null number)) (setq pdf-annot--table nil))
-              ('edit
-               (puthash number (copy-tree value)
-                        (pdf-annot--table-annotations table)))
-              ('delete
-               (let ((page (alist-get
-                            'page (gethash number
-                                           (pdf-annot--table-annotations
-                                            table)))))
-                 (remhash number (pdf-annot--table-annotations table))
-                 (remhash value (pdf-annot--table-numbers table))
-                 (puthash page (delq number
-                                     (gethash page
-                                              (pdf-annot--table-pages table)))
-                          (pdf-annot--table-pages table)))))))))))
+          (pcase operation
+            ((guard (null table)) (set-buffer-modified-p t))
+            ('add
+             (pdf-annot--table-insert table value)
+             (pdf-annot--table-update-modified table))
+            ((guard (null number))
+             (setq pdf-annot--table nil)
+             (set-buffer-modified-p t))
+            ('edit
+             (puthash number (copy-tree value)
+                      (pdf-annot--table-annotations table))
+             (pdf-annot--table-update-modified table))
+            ('delete
+             (let* ((annotations (pdf-annot--table-annotations table))
+                    (page (alist-get 'page (gethash number annotations)))
+                    (file (gethash number (pdf-annot--table-saved table))))
+               (when file
+                 (push (cons number file) (pdf-annot--table-deleted table))
+                 (remhash number (pdf-annot--table-saved table)))
+               (remhash number annotations)
+               (remhash value (pdf-annot--table-numbers table))
+               (puthash page (delq number
+                                   (gethash page
+                                            (pdf-annot--table-pages table)))
+                        (pdf-annot--table-pages table)))
+             (pdf-annot--table-update-modified table))))))))
 
 (defun pdf-annot--table-forget ()
   "Drop the table of the current buffer's document.
@@ -578,7 +662,10 @@ annotations anew when it opens the document again."
   (with-current-buffer (or (buffer-base-buffer) (current-buffer))
     (setq pdf-annot--table nil)))
 
+(add-hook 'pdf-info-before-annotation-change-functions
+          #'pdf-annot--table-prepare)
 (add-hook 'pdf-info-annotation-change-functions #'pdf-annot--table-note-change)
+(add-hook 'after-save-hook #'pdf-annot--table-mark-saved)
 (add-hook 'pdf-info-close-document-hook #'pdf-annot--table-forget)
 
 ;; * ================================================================== *
@@ -659,7 +746,6 @@ Returns the modified annotation."
                (pdf-info-editannot
                 (pdf-annot-get-id a)
                 `((,property . ,value)))))
-      (set-buffer-modified-p t)
       (pdf-annot-run-modified-hooks :change a)))
   a)
 
@@ -765,7 +851,6 @@ This function always returns nil."
   (with-current-buffer (pdf-annot-get-buffer a)
     (pdf-info-delannot
      (pdf-annot-get-id a))
-    (set-buffer-modified-p t)
     (pdf-annot-run-modified-hooks :delete a))
   (when (called-interactively-p 'any)
     (message "Annotation deleted"))
@@ -1272,7 +1357,6 @@ Return the new annotation."
          (pdf-info-delannot id)
          (signal (car err) (cdr err)))))
     (setq a (pdf-annot-create a))
-    (set-buffer-modified-p t)
     (pdf-annot-run-modified-hooks :insert a)
     (when pdf-annot-activate-created-annotations
       (pdf-annot-activate-annotation a))

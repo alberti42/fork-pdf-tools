@@ -155,3 +155,100 @@ new file, which names the annotations anew, so the table is read again.
 The document is closed under the old name while the buffer already
 visits the new one."
   (should (pdf-annot-test-rename nil)))
+
+;;; The changes not saved yet
+
+(defmacro pdf-annot-test-with-copy (&rest body)
+  "Run BODY in a copy of test.pdf in `pdf-view-mode', which may be saved."
+  (declare (indent 0) (debug t))
+  `(let* ((dir (make-temp-file "pdf-annot-test-" t))
+          (file (expand-file-name "a.pdf" dir))
+          buffer)
+     (unwind-protect
+         (progn
+           (pdf-info-quit nil t)
+           (pdf-info-process-assert-running t)
+           (copy-file (expand-file-name "test.pdf") file)
+           (setq buffer (find-file-noselect file))
+           (with-current-buffer buffer
+             (unless (derived-mode-p 'pdf-view-mode) (pdf-view-mode))
+             ,@body))
+       (when (buffer-live-p buffer)
+         (with-current-buffer buffer
+           (set-buffer-modified-p nil)
+           (let (kill-buffer-hook) (kill-buffer))))
+       (pdf-info-quit nil t)
+       (delete-directory dir t))))
+
+(defun pdf-annot-test-unsaved ()
+  "Return the unsaved changes of the table as (STATUS PAGE TYPE)."
+  (mapcar (pcase-lambda (`(,status ,_number ,a))
+            (list status (alist-get 'page a) (alist-get 'type a)))
+          (pdf-annot--table-unsaved (pdf-annot--table (current-buffer)))))
+
+(ert-deftest pdf-annot-unsaved-changes-are-recorded ()
+  "The table records each annotation added, edited or deleted since the
+last save, the deleted ones and the edited ones as the file has them."
+  (pdf-annot-test-with-copy
+    (let ((a (pdf-annot-test-add 1 0.1))
+          (b (pdf-annot-test-add 2 0.2)))
+      (save-buffer)
+      (should-not (pdf-annot-test-unsaved))
+      (pdf-annot-put a 'contents "edited")
+      (pdf-annot-delete b)
+      (pdf-annot-test-add 3 0.3)
+      (should (equal '((edited 1 highlight) (added 3 highlight)
+                       (deleted 2 highlight))
+                     (pdf-annot-test-unsaved)))
+      ;; The edited one as the file has it.
+      (should (equal ""
+                     (alist-get 'contents
+                                (nth 2 (assq 'edited (pdf-annot--table-unsaved
+                                                      (pdf-annot--table
+                                                       (current-buffer))))))))
+      (save-buffer)
+      (should-not (pdf-annot-test-unsaved)))))
+
+(ert-deftest pdf-annot-modified-flag-follows-the-table ()
+  "The buffer is modified exactly when the table has unsaved changes.
+
+Also after a change made with the functions of pdf-info directly."
+  (pdf-annot-test-with-copy
+    (should-not (buffer-modified-p))
+    (let ((a (pdf-annot-test-add 1 0.1)))
+      (should (buffer-modified-p))
+      ;; Deleting the one unsaved annotation leaves nothing to save.
+      (pdf-annot-delete a))
+    (should-not (buffer-modified-p))
+    (pdf-info-addannot 1 '(0.1 0.4 0.5 0.45) 'highlight)
+    (should (buffer-modified-p))
+    (save-buffer)
+    (should-not (buffer-modified-p))))
+
+(ert-deftest pdf-annot-first-change-is-recorded-against-the-file ()
+  "The table is read before the first change, so that change counts.
+
+Here the first change edits an annotation the file has: without the
+table read before it, the edited version would pass for the saved one."
+  (pdf-annot-test-with-copy
+    (let ((id (alist-get 'id (pdf-info-addannot 1 '(0.1 0.1 0.5 0.15)
+                                                'highlight))))
+      (save-buffer)
+      ;; A new table, as after a reopen, not read yet.
+      (setq pdf-annot--table nil)
+      (pdf-info-editannot id '((contents . "edited")))
+      (should (equal '((edited 1 highlight)) (pdf-annot-test-unsaved)))
+      (should (buffer-modified-p)))))
+
+(ert-deftest pdf-annot-modified-flag-kept-by-a-table-read-late ()
+  "A table read while the buffer had unsaved changes cannot know them, so
+it never marks the buffer unmodified before a save."
+  (pdf-annot-test-with-copy
+    (let ((pdf-info-annotation-change-functions nil)
+          (pdf-info-before-annotation-change-functions nil))
+      ;; A change the table did not see, e.g. before pdf-annot was loaded.
+      (pdf-info-addannot 1 '(0.1 0.1 0.5 0.15) 'highlight)
+      (set-buffer-modified-p t))
+    (setq pdf-annot--table nil)
+    (pdf-annot-delete (pdf-annot-test-add 1 0.2))
+    (should (buffer-modified-p))))
