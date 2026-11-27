@@ -791,6 +791,46 @@ local variable, so without this `revert-buffer' would go on calling
   (when (eq revert-buffer-function #'pdf-view-revert-buffer)
     (kill-local-variable 'revert-buffer-function)))
 
+(defun pdf-view--write-region-atomically (target)
+  "Write the current buffer to TARGET, which it replaces once complete.
+
+The buffer is written to a temporary file in TARGET's directory, which
+is then renamed to TARGET.  A rename within one file system is atomic,
+so TARGET holds either the old version or the new one, also when the
+write fails partway, e.g. on a full disk.  As with `file-precious-flag',
+the temporary file gets TARGET's modes and extended attributes, but
+hard links to TARGET and an owner other than you are not kept.  A
+symbolic link is kept: the file it points to is replaced.
+
+The temporary file's name ends with TARGET's name, so the file name
+handlers that would write TARGET write it: jka-compr compresses it and
+epa encrypts it.  If TARGET's directory is not writable, TARGET is
+written in place, as before."
+  (let* ((real (file-truename target))
+         (dir (file-name-directory real)))
+    (if (not (file-writable-p dir))
+        (write-region nil nil target nil 'no-message)
+      (let ((modes (or (file-modes real)
+                       (logand #o666 (default-file-modes))))
+            (attributes (and (file-exists-p real)
+                             (with-demoted-errors
+                                 "Error getting extended attributes: %s"
+                               (file-extended-attributes real))))
+            (temp (make-temp-file (expand-file-name ".pdf-tools-" dir) nil
+                                  (concat "-" (file-name-nondirectory real))))
+            (renamed nil))
+        (unwind-protect
+            (progn
+              (write-region nil nil temp nil 'no-message)
+              (set-file-modes temp modes)
+              (when attributes
+                (with-demoted-errors "Error setting extended attributes: %s"
+                  (set-file-extended-attributes temp attributes)))
+              (rename-file temp real t)
+              (setq renamed t))
+          (unless renamed
+            (ignore-errors (delete-file temp))))))))
+
 (defun pdf-view--write-contents-function ()
   "Function for `write-contents-functions' to save the buffer.
 
@@ -842,7 +882,7 @@ has put the document in the buffer for Emacs to write."
                   (when (boundp 'epa-file-select-keys)
                     (setq-local epa-file-select-keys select-keys))
                   (insert-file-contents-literally tempfile)
-                  (write-region nil nil target nil 'no-message)))
+                  (pdf-view--write-region-atomically target)))
               (setq written t))
             ;; The server does not read the file for a document Emacs had to
             ;; hand it a copy of -- one that is compressed, encrypted or
