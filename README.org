@@ -781,3 +781,19 @@ Note: ~print-buffer~ does not work with ~pdf-tools~ because it prints buffer tex
 :ID:       11A36424-B728-4A8E-853E-3AE876E3C6CD
 :END:
 Use ~M-x browse-url-of-file~ to open the current PDF in your system's default external PDF viewer.
+
+** Does saving a PDF make a backup file?
+:PROPERTIES:
+:ID:       A64E5645-1339-47AD-8FBC-321DF9B78DBC
+:END:
+Yes, as Emacs does for other files: before the first save of a buffer, ~pdf-tools~ backs up the file if ~make-backup-files~ is non-nil, which is its default, and ~backup-inhibited~ is nil. Where the backup goes and what it is named follow ~backup-directory-alist~ and ~version-control~. The backup is made by copying, so the file stays in place until the new version replaces it.
+
+To have no backups of PDFs while keeping them for other files:
+#+begin_src elisp
+  (add-hook 'pdf-view-mode-hook (lambda () (setq-local backup-inhibited t)))
+#+end_src
+
+To have backups of PDFs while ~make-backup-files~ is nil:
+#+begin_src elisp
+  (add-hook 'pdf-view-mode-hook (lambda () (setq-local make-backup-files t)))
+#+end_src

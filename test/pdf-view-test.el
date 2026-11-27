@@ -951,3 +951,68 @@ replaces the target only once it is complete."
           (with-current-buffer linked
             (set-buffer-modified-p nil)
             (let (kill-buffer-hook) (kill-buffer))))))))
+
+;;; Backups
+
+;; The tests visit their files in `temporary-file-directory', where Emacs
+;; makes no backups: `normal-backup-enable-predicate' sets
+;; `backup-inhibited' when the file is visited.  Each test kills that
+;; local value first.
+
+(ert-deftest pdf-view-save-makes-no-backup-without-make-backup-files ()
+  "With `make-backup-files' nil, a save makes no backup."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (kill-local-variable 'backup-inhibited)
+      (let ((make-backup-files nil)
+            (backup-directory-alist nil))
+        (pdf-view-test-annotate 0.1)
+        (save-buffer)
+        (should-not (file-exists-p (concat (buffer-file-name) "~")))))))
+
+(ert-deftest pdf-view-save-makes-a-backup-as-for-other-files ()
+  "With `make-backup-files', the first save backs up the file, by copying.
+
+The backup holds the file as it was before that save, and the next save
+leaves it alone, as for other files."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (kill-local-variable 'backup-inhibited)
+      (let* ((make-backup-files t)
+             (backup-directory-alist nil)
+             (version-control nil)
+             (file (buffer-file-name))
+             (backup (concat file "~"))
+             (old (pdf-view-test-file-bytes file))
+             (inode (file-attribute-inode-number (file-attributes file))))
+        (pdf-view-test-annotate 0.1)
+        (save-buffer)
+        (should (equal old (pdf-view-test-file-bytes backup)))
+        ;; Copied: the backup is a new file, not the old one renamed.
+        (should-not (equal inode (file-attribute-inode-number
+                                  (file-attributes backup))))
+        (pdf-view-test-annotate 0.2)
+        (save-buffer)
+        (should (equal old (pdf-view-test-file-bytes backup)))))))
+
+(ert-deftest pdf-view-save-backup-follows-buffer-local-settings ()
+  "Buffer-local `make-backup-files' and `backup-inhibited' apply to a PDF.
+
+The README tells how to set them from `pdf-view-mode-hook'."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (kill-local-variable 'backup-inhibited)
+      (let ((make-backup-files nil)
+            (backup-directory-alist nil)
+            (version-control nil))
+        (setq-local make-backup-files t)
+        (pdf-view-test-annotate 0.1)
+        (save-buffer)
+        (should (file-exists-p (concat (buffer-file-name) "~")))
+        (delete-file (concat (buffer-file-name) "~"))
+        (setq buffer-backed-up nil)
+        (setq-local backup-inhibited t)
+        (pdf-view-test-annotate 0.2)
+        (save-buffer)
+        (should-not (file-exists-p (concat (buffer-file-name) "~")))
+        (kill-local-variable 'backup-inhibited)))))

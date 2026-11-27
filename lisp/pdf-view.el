@@ -863,6 +863,15 @@ has put the document in the buffer for Emacs to write."
               ;; buffer is left alone -- which matters because the page
               ;; overlays of pdf-roll carry `evaporate\' and go with the
               ;; text they hang on.
+              ;; Back the file up before its first save, as Emacs does
+              ;; for other files, following `make-backup-files' and
+              ;; `backup-inhibited'.  Emacs does it only when no function
+              ;; of `write-contents-functions' writes the file, so it is
+              ;; done here.  By copying, as with `file-precious-flag':
+              ;; renamed away, the file would be gone if the write then
+              ;; failed.
+              (let ((file-precious-flag t))
+                (backup-buffer))
               (let ((encrypt-to (and (boundp 'epa-file-encrypt-to)
                                      epa-file-encrypt-to))
                     (select-keys (and (boundp 'epa-file-select-keys)
