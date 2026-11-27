@@ -2156,6 +2156,50 @@ cmd_close (const epdfinfo_t *ctx, const command_arg_t *args)
   OK_END ();
 }
 
+/* Name: rename
+   Args: filename newname
+   Returns: 1 if a document was open under filename, otherwise 0.
+   Errors: None
+
+   The document open under filename is named newname from then on.  It
+   stays as it is in memory: its annotations, saved or not, keep their
+   names.  A document open under newname is closed first.  For a file
+   saved under, or moved to, another name.
+*/
+
+const command_arg_type_t cmd_rename_spec[] =
+  {
+    ARG_NONEMPTY_STRING,        /* filename */
+    ARG_NONEMPTY_STRING         /* newname */
+  };
+
+static void
+cmd_rename (const epdfinfo_t *ctx, const command_arg_t *args)
+{
+  const char *filename = args[0].value.string;
+  const char *newname = args[1].value.string;
+  document_t *doc = g_hash_table_lookup (ctx->documents, filename);
+
+  if (doc && strcmp (filename, newname) != 0)
+    {
+      document_t *other = g_hash_table_lookup (ctx->documents, newname);
+
+      if (other)
+        {
+          g_hash_table_remove (ctx->documents, newname);
+          free_document (other);
+        }
+      /* The table's key is the document's filename. */
+      g_hash_table_remove (ctx->documents, filename);
+      g_free (doc->filename);
+      doc->filename = g_strdup (newname);
+      g_hash_table_insert (ctx->documents, doc->filename, doc);
+    }
+  OK_BEGIN ();
+  puts (doc ? "1" : "0");
+  OK_END ();
+}
+
 /* Name: closeall
    Args: None
    Returns: Nothing
@@ -3932,6 +3976,7 @@ static const command_t commands [] =
     DEC_CMD (features),
     DEC_CMD (open),
     DEC_CMD (close),
+    DEC_CMD (rename),
     DEC_CMD (quit),
     DEC_CMD (getoptions),
     DEC_CMD (setoptions),

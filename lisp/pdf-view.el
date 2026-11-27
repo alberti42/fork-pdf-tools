@@ -951,13 +951,22 @@ has put the document in the buffer for Emacs to write."
   "Give the server the new name of the buffer's file.
 
 For `after-set-visited-file-name-hook', which `write-file' and a rename
-in dired run.  A buffer with unsaved changes keeps the old name, since
-the changes are in the document the server has under it; the next save
-writes that document to the new file and then moves to its name."
-  (unless (buffer-modified-p)
-    (when (pdf-info-running-p)
-      (pdf-info-close pdf-view--server-file-name))
-    (setq pdf-view--server-file-name (pdf-view-buffer-file-name))))
+in dired run.  The server renames the document it has open: the document
+stays as it is, with its unsaved changes and the names of its
+annotations.  An older server cannot: there, a buffer with unsaved
+changes keeps the old name, since the changes are in the document the
+server has under it, and the next save writes that document to the new
+file and then moves to its name; the document of a buffer without
+changes is closed, and the next request opens the new file."
+  (let ((newname (pdf-view-buffer-file-name)))
+    (cond
+     ((and (pdf-info-running-p) (pdf-info-rename-supported-p))
+      (pdf-info-rename newname pdf-view--server-file-name)
+      (setq pdf-view--server-file-name newname))
+     ((not (buffer-modified-p))
+      (when (pdf-info-running-p)
+        (pdf-info-close pdf-view--server-file-name))
+      (setq pdf-view--server-file-name newname)))))
 
 (defun pdf-view-revert-buffer (&optional ignore-auto noconfirm)
   "Revert buffer while preserving current modes.

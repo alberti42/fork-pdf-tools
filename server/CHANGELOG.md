@@ -17,6 +17,19 @@ changes the server.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-27
+
+### Added
+
+- `rename FILENAME NEWNAME` names the document open under `FILENAME`
+  `NEWNAME` from then on.  The document stays as it is in memory, and
+  its annotations, saved or not, keep their names.  A document open
+  under `NEWNAME` is closed first.  The reply is 1 if a document was
+  open under `FILENAME`, otherwise 0.  pdf-tools sends it when a buffer
+  saves its PDF under another name, or its file is renamed, instead of
+  closing the document and opening the new file, which names the
+  annotations anew.
+
 ## [1.1.0] - 2026-10-24
 
 ### Added

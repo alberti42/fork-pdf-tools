@@ -760,6 +760,48 @@ the old name again once it has closed it."
         (save-buffer)
         (should (= (1+ before) (pdf-view-test-saved-annotation-count new)))))))
 
+;; With epdfinfo 1.2.0 the server renames the open document instead.
+
+(ert-deftest pdf-view-rename-keeps-the-document ()
+  "A dired rename gives the open document the new name, as it is.
+
+The document is not closed: its annotations keep their names, the
+unsaved one included, and the buffer uses the new name at once."
+  (require 'dired-aux)
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (skip-unless (pdf-info-rename-supported-p))
+      (let ((new (expand-file-name "b.pdf" dir))
+            (generation pdf-view--document-generation))
+        (pdf-view-test-annotate 0.1)
+        (let ((ids (mapcar (lambda (a) (alist-get 'id a)) (pdf-info-getannots))))
+          (dired-rename-file (buffer-file-name) new nil)
+          (should (equal new pdf-view--server-file-name))
+          (should (= generation pdf-view--document-generation))
+          (should (equal ids (mapcar (lambda (a) (alist-get 'id a))
+                                     (pdf-info-getannots)))))))))
+
+(ert-deftest pdf-view-rename-without-the-rename-command ()
+  "With an older server, a rename closes the document, as before.
+
+The saves after a rename still write the changes from before and after
+it."
+  (require 'dired-aux)
+  (cl-letf (((symbol-function 'pdf-info-rename-supported-p) #'ignore))
+    (pdf-view-test-with-renamable-pdf buffer dir
+      (with-current-buffer buffer
+        (let ((before (length (pdf-info-getannots)))
+              (old (buffer-file-name))
+              (new (expand-file-name "b.pdf" dir)))
+          (pdf-view-test-annotate 0.1)
+          (dired-rename-file old new nil)
+          ;; The changes are in the document under the old name.
+          (should (equal old pdf-view--server-file-name))
+          (pdf-view-test-annotate 0.2)
+          (save-buffer)
+          (should (equal new pdf-view--server-file-name))
+          (should (= (+ 2 before) (pdf-view-test-saved-annotation-count new))))))))
+
 ;;; Saving over a file another program changed
 
 (ert-deftest pdf-view-save-asks-when-the-file-changed-on-disk ()
