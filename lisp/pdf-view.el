@@ -54,6 +54,8 @@
 (declare-function pdf-roll-scroll-screen-backward "pdf-roll")
 
 
+(autoload 'pdf-annot--auto-save-check "pdf-annot")
+
 ;; * ================================================================== *
 ;; * Customizations
 ;; * ================================================================== *
@@ -633,6 +635,8 @@ PNG images in Emacs buffers."
   (add-hook 'kill-buffer-hook 'pdf-view-close-document nil t)
   (add-hook 'after-set-visited-file-name-hook
             #'pdf-view--follow-visited-file-name nil t)
+  ;; Annotations an automatic save kept, e.g. before Emacs crashed.
+  (pdf-annot--auto-save-check)
   (setq pdf-view--last-shown (current-time))
   (pdf-view--start-idle-timer)
   (add-hook 'pdf-info-close-document-hook
