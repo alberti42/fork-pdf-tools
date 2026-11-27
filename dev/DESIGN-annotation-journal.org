@@ -1,0 +1,97 @@
+#+TITLE: Emacs as the ground truth for annotations
+
+Written 2026-11-27, before any code.  File and line references are to =merged= as of that date (=ef39764=).
+
+* What is wrong
+
+An annotation that has not been saved exists only in the document epdfinfo has open.  Emacs holds nothing of it: the buffer's modified flag says only that such changes exist.
+
+So whatever closes that document loses the annotations:
+
+- epdfinfo crashes.  The next request fails with "The epdfinfo server quit; M-x pdf-info-restart-server starts it".  After the restart the buffer is still marked modified, and =C-x C-s= writes the file as it was, marks the buffer unmodified and reports success.  Nothing says the annotations were lost.
+- An indirect buffer of the PDF (=C-x 4 c=) is killed.  ~pdf-view-close-document~ on its ~kill-buffer-hook~ (=lisp/pdf-view.el:613=) closes the document the base buffer shares, and the base buffer's next save writes the file without its annotations.
+- Emacs crashes.  pdf-view sets ~buffer-auto-save-file-name~ to nil, so nothing was written anywhere since the last save.
+
+Both failures were reproduced in batch on 2026-11-27 with the code on =merged=.
+
+epdfinfo can only change a document through three commands: =addannot=, =delannot= and =editannot=.  Its other 30 commands read, and =save= writes the document out.  It has no command for pages or forms.  So annotations are the only changes that can be lost.
+
+* What to do instead
+
+Emacs holds every annotation of the buffer's document and is the ground truth for them.  epdfinfo's document is a copy that Emacs keeps in step, because epdfinfo draws the pages and a highlight that is not saved has to be in its document to show.
+
+** What Emacs holds
+
+A buffer-local, private table of the document's annotations:
+
+- Each annotation has a number from a counter of the buffer.  The numbers never leave Emacs.
+- Each number maps to the name epdfinfo has for the annotation now.  epdfinfo names an annotation =annot-PAGE-INDEX= from its position on the page when it reads the page (=server/epdfinfo.c:1581=), so the name of an annotation can change when the document is opened again (see "Finding the saved annotations again").
+- Each annotation records whether it changed since the last save: added, edited or deleted.
+
+The table is filled when the document is first read: the annotations already in the file get numbers then.
+
+** When Emacs talks to epdfinfo
+
+Only on two events:
+
+1. An annotation changes in Emacs.  The public function records the change in the table and sends the one command for that annotation: editing #33 sends one =editannot= for #33's current name, deleting #22 sends one =delannot=.
+2. epdfinfo opens the document again: after a crash and the restart Emacs asks for, after ~pdf-view-close-idle-documents~, a revert, or any other close.  Before any other request about the document, Emacs runs the resync: it pushes the changes not saved yet and rebuilds the number-to-name table.
+
+Scrolling, rendering and searching send nothing extra.
+
+** The resync
+
+The resync pushes only the changes made in Emacs since the last save.  The table records them, and they are exactly what the user did with the annotation commands, since Emacs changes epdfinfo's document in no other way.
+
+It does not push the annotations that are saved.  The reopened document is read from the file, and the file already holds them.  Deleting the document's annotations and adding all of Emacs's instead would lose what epdfinfo cannot create: it can add text notes and the four markup types (highlight, underline, squiggly, strike-out), and nothing else.  A document also has links (the manuscript of 2026-11-26 has 181), ink, free text and stamps from other programs, and annotations from Acrobat with their replies, dates and appearance; epdfinfo would recreate none of them as they were.
+
+Before the resync, Emacs compares the file's modification time with the one it recorded.  If they differ, another program wrote the file, and Emacs stops and asks the user instead of pushing changes that may land on the wrong annotations.
+
+** Finding the saved annotations again
+
+After a reopen, the names in the table are no longer reliable, even when the file is the one Emacs saved.  epdfinfo names the annotations of a page by their position when it reads the page, and an annotation added before the last save was named when it was added: the reopened file may list it at another position.  So the resync finds each saved annotation by its content, and takes its new name from the reopened document.  The added ones get their names from the replies to =addannot=.
+
+- The key of an annotation is its page, type, edges and text.  The edges are floating-point numbers and are rounded to a fixed precision first, so an edge read back as 0.100000001 matches 0.1.
+- The keys go in a hash table with the test ~equal~, which hashes a list of numbers and strings itself; no separate hash function is needed.  One pass over the reopened document's annotations fills it.
+- Two identical annotations share a key.  The table holds a list per key, and they are paired in page order; since they are identical, swapping them changes nothing.
+
+** Stable names, later
+
+PDF has a field for a stable name: =/NM=, "a text string uniquely identifying it among all annotations on its page" (PDF 1.7, section 12.5.2).  With an =/NM= on every annotation Emacs changes, the resync would find them by name instead of by content.
+
+poppler-glib, which epdfinfo uses, can read it (~poppler_annot_get_name~) but cannot set it, as of poppler 26.11.0, and poppler writes none of its own: a highlight and a text note added through epdfinfo and saved have no =/NM=.  poppler's C++ core has ~Annot::setName~ (=Annot.h:748=), but calling it means compiling a C++ part into epdfinfo against poppler's private headers, which not every distribution ships and which change between poppler versions.
+
+The plan: match by content now, and send poppler a patch that adds ~poppler_annot_set_name~ to poppler-glib.  epdfinfo uses it when poppler is new enough, and Emacs falls back to matching by content otherwise.
+
+A save asks epdfinfo to write the document, as now, and then marks every annotation in the table as saved.
+
+** The public interface
+
+- The functions in =lisp/pdf-annot.el= are the public way to change annotations: ~pdf-annot-add-annotation~ (1044), ~pdf-annot-put~ (476), ~pdf-annot-delete~ (589), and ~pdf-annot-getannots~ (439) to read them.  They change the table first and epdfinfo second.
+- ~pdf-info-addannot~ (=lisp/pdf-info.el:1701=), ~pdf-info-delannot~ (1726) and ~pdf-info-editannot~ (1750) are public today and change epdfinfo's document without Emacs recording anything.  They become internal, or their public names go through the table.  Otherwise a package that calls them directly changes the document behind the ground truth.
+- A command runs the resync by hand.  The reopen runs the same function.
+
+** The modified flag
+
+The buffer is modified exactly when the table has a change not saved.  The annotation commands set the flag today (=lisp/pdf-annot.el:497=, =603=, =1110=) and a save clears it (=lisp/pdf-view.el:870=); with the table, both follow from it.
+
+* Failure modes to get right
+
+- The file changed on disk before the reopen.  The resync stops and asks, as above.  The save makes the same check (see "Separate from this design").
+- Two buffers on one document, a base and an indirect buffer.  They share one table, the base buffer's.
+- A crash in the middle of a save.  The save marks the table saved only after the file is written, so a crash before that pushes the changes again at the resync.
+
+* Staging
+
+1. The table, filled at open, with numbers and names.  ~pdf-annot-getannots~ reads from it.  No behaviour changes.
+2. Changes go through the table: the public functions record and send, the low-level ones become internal.  The modified flag follows the table.
+3. The resync on reopen, and the command that runs it.  This removes the loss after an epdfinfo crash, a restart, the idle close and a killed indirect buffer.  Tests: add, edit and delete, kill epdfinfo, save, and count the annotations in the file.
+4. Auto-save: the changes not saved are written to the buffer's auto-save file as Lisp data, and =M-x recover-file= pushes them with the resync.  This removes the loss after an Emacs crash.
+
+* Separate from this design
+
+These are fixed on their own branches from =merged=:
+
+- After a save, the write function clears the recorded modification time (~clear-visited-file-modtime~, =lisp/pdf-view.el:871=), so Emacs no longer asks before overwriting a file that another program changed.  It should record the time with ~set-visited-file-modtime~.
+- Killing a buffer closes its document even when another live buffer still uses it.
+- The save writes over the file in place, without a backup.  Writing to a temporary file in the same directory and renaming it over the target makes the write atomic.  A backup of the previous version is a separate choice.
