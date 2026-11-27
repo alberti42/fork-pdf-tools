@@ -604,16 +604,28 @@ and so does one whose file changed on disk."
       (pdf-view-close-idle-documents)
       (should (= generation pdf-view--document-generation)))))
 
-(ert-deftest pdf-view-mode-map-no-image-zoom ()
-  "Test that no key of `pdf-view-mode-map' changes one page's image."
+(ert-deftest pdf-view-mode-map-image-commands ()
+  "Test that the image commands of the parent map run pdf-view commands or none."
   (dolist (key '([C-wheel-up] [C-wheel-down] [C-mouse-4] [C-mouse-5]))
     (should (eq (lookup-key pdf-view-mode-map key) #'ignore)))
-  (should (eq (command-remapping 'image-increase-size nil pdf-view-mode-map)
-              'pdf-view-enlarge))
-  (should (eq (command-remapping 'image-decrease-size nil pdf-view-mode-map)
-              'pdf-view-shrink))
-  (dolist (command '(image-rotate image-flip-horizontally
-                     image-flip-vertically image-crop image-cut))
+  (pcase-dolist (`(,command . ,remapped)
+                 '((image-increase-size . pdf-view-enlarge)
+                   (image-decrease-size . pdf-view-shrink)
+                   (image-rotate . pdf-view-rotate)
+                   (image-transform-fit-to-window . pdf-view-fit-page-to-window)
+                   (image-transform-fit-to-height . pdf-view-fit-height-to-window)
+                   (image-transform-fit-to-width . pdf-view-fit-width-to-window)
+                   (image-transform-reset-to-initial . pdf-view-scale-reset)
+                   (image-transform-reset-to-original . pdf-view-scale-reset)))
+    (should (eq (command-remapping command nil pdf-view-mode-map) remapped)))
+  (dolist (command '(image-flip-horizontally
+                     image-flip-vertically image-crop image-cut
+                     image-transform-set-percent image-transform-set-scale
+                     image-mode-fit-frame image-toggle-hex-display
+                     image-toggle-animation image-next-frame
+                     image-previous-frame image-goto-frame
+                     image-increase-speed image-decrease-speed
+                     image-reset-speed image-reverse-speed))
     (should (eq (command-remapping command nil pdf-view-mode-map)
                 'undefined))))
 
