@@ -399,6 +399,8 @@ starts it"))
         (erase-buffer))
       (set-process-query-on-exit-flag proc nil)
       (set-process-sentinel proc #'pdf-info--process-sentinel)
+      ;; Changes kept while no server ran go to this one.
+      (run-at-time 0 nil #'pdf-info--restore-pending)
       (set-process-coding-system proc 'utf-8-unix 'utf-8-unix)
       (setq pdf-info--queue (tq-create proc))))
   pdf-info--queue)
@@ -432,38 +434,100 @@ request waits for its answer."
         (run-at-time 0 nil #'pdf-info--recover-buffers
                      buffers (car (split-string event "\n" t)))))))
 
-(defun pdf-info--recover-buffers (buffers event)
-  "Mark BUFFERS unmodified, warn, and reload them from their files.
+(defvar pdf-info-restore-document-functions nil
+  "Functions that restore the unsaved changes of a PDF buffer.
 
-BUFFERS are the PDF buffers whose unsaved changes died with the
-server, which ended with EVENT.  Marking them unmodified keeps a save
-from writing the file without those changes and reporting success.
-Reloading them asks the server for the document, which starts the
-server again as `pdf-info-restart-process' says."
-  (setq buffers (cl-remove-if-not #'buffer-live-p buffers))
-  (dolist (buffer buffers)
-    (with-current-buffer buffer
-      (set-buffer-modified-p nil)))
-  (when buffers
-    (display-warning
-     'pdf-tools
-     (format "The epdfinfo server died (%s).  The unsaved changes of \
-these PDF buffers are lost: %s.  They are reloaded from their files."
-             event
-             (mapconcat #'pdf-info--buffer-link buffers ", "))
-     :error)
-    (dolist (buffer buffers)
-      (with-current-buffer buffer
-        (condition-case err
-            (revert-buffer t t)
-          (error
-           (display-warning
-            'pdf-tools
-            (format "Could not reload %s: %s.  Once the server runs, \
+They are called, with the buffer current, after the server that had its
+document died, and after a server starts while the buffer still has
+changes no server holds.  Each returns nil if it cannot restore the
+changes, `restored' if it pushed them to the running server, `pending'
+if it keeps them until a server runs, or `discarded' if the user chose
+to drop them.  pdf-annot restores them from its table of the buffer's
+annotations.")
+
+(defun pdf-info--restore-buffers (buffers event)
+  "Restore the unsaved changes of BUFFERS, and warn about the rest.
+
+BUFFERS are the PDF buffers with unsaved changes that no running server
+holds.  EVENT says how the server ended, or is nil after a server
+started.  The functions of `pdf-info-restore-document-functions' push
+the changes back.  A buffer whose changes they cannot restore is marked
+unmodified and reloaded from its file, so a save cannot write the file
+without the changes and report success."
+  (let (restored pending lost)
+    (dolist (buffer (cl-remove-if-not #'buffer-live-p buffers))
+      (pcase (with-current-buffer buffer
+               (run-hook-with-args-until-success
+                'pdf-info-restore-document-functions))
+        ('restored (push buffer restored))
+        ('pending (push buffer pending))
+        ('discarded nil)
+        (_ (push buffer lost))))
+    (cl-flet ((links (buffers)
+                (mapconcat #'pdf-info--buffer-link (nreverse buffers) ", "))
+              (died ()
+                (if event
+                    (format "The epdfinfo server died (%s).  " event)
+                  "")))
+      (when restored
+        (display-warning
+         'pdf-tools
+         (format "%sThe unsaved annotations of these PDF buffers were \
+restored: %s."
+                 (died) (links restored))
+         :warning))
+      (when pending
+        (display-warning
+         'pdf-tools
+         (format "%sThe unsaved annotations of these PDF buffers are kept \
+in Emacs, and restored when the server runs again: %s.  \
+M-x pdf-info-restart-server starts it."
+                 (died) (links pending))
+         :warning))
+      (when lost
+        (setq lost (nreverse lost))
+        (dolist (buffer lost)
+          (with-current-buffer buffer
+            (set-buffer-modified-p nil)))
+        (display-warning
+         'pdf-tools
+         (format "%sThe unsaved changes of these PDF buffers are lost: \
+%s.  They are reloaded from their files."
+                 (died) (mapconcat #'pdf-info--buffer-link lost ", "))
+         :error)
+        (dolist (buffer lost)
+          (with-current-buffer buffer
+            (condition-case err
+                (revert-buffer t t)
+              (error
+               (display-warning
+                'pdf-tools
+                (format "Could not reload %s: %s.  Once the server runs, \
 revert the buffer with M-x revert-buffer."
-                    (pdf-info--buffer-link buffer)
-                    (error-message-string err))
-            :error)))))))
+                        (pdf-info--buffer-link buffer)
+                        (error-message-string err))
+                :error)))))))))
+
+(defun pdf-info--recover-buffers (buffers event)
+  "Restore the changes of BUFFERS, which died with the server.
+EVENT says how the server ended.  See `pdf-info--restore-buffers'."
+  (pdf-info--restore-buffers buffers event))
+
+(defvar pdf-info-restore-pending-functions nil
+  "Functions that say whether a PDF buffer has changes no server holds.
+Called with the buffer current; each returns `pending' if so.")
+
+(defun pdf-info--restore-pending ()
+  "Restore the changes that wait for a server, now that one started.
+See `pdf-info--restore-buffers'."
+  (let ((buffers (cl-remove-if-not
+                  (lambda (buffer)
+                    (with-current-buffer buffer
+                      (eq 'pending (run-hook-with-args-until-success
+                                    'pdf-info-restore-pending-functions))))
+                  (pdf-info-unsaved-pdf-buffers))))
+    (when buffers
+      (pdf-info--restore-buffers buffers nil))))
 
 (when (< emacs-major-version 27)
   (advice-add 'tq-process-buffer :around #'pdf-info--tq-workaround))
@@ -1817,9 +1881,10 @@ FILE-OR-BUFFER, the document, as given to the function that made the
 change.")
 
 (defvar pdf-info-before-annotation-change-functions nil
-  "Functions called before each change of an annotation in the server.
-Each is called with one argument, FILE-OR-BUFFER, the document, as given
-to the function that makes the change.")
+  "Functions called before each change of an annotation in the server,
+and before the server saves a document.  Each is called with one
+argument, FILE-OR-BUFFER, the document, as given to the function that
+makes the change or the save.")
 
 (autoload 'pdf-annot--table-prepare "pdf-annot")
 (add-hook 'pdf-info-before-annotation-change-functions
@@ -1941,6 +2006,10 @@ The server must support modifying annotations for this to work."
 This saves the document to a new temporary file, which is
 returned and owned by the caller."
   (pdf-info-assert-writable-annotations)
+  ;; The document has to hold the changes not saved before it is written,
+  ;; e.g. after the server that held them died.
+  (run-hook-with-args 'pdf-info-before-annotation-change-functions
+                      file-or-buffer)
   (pdf-info-query
    'save
    (pdf-info--normalize-file-or-buffer file-or-buffer)))

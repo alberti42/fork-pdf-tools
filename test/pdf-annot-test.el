@@ -75,9 +75,8 @@ document."
     (set-buffer-modified-p nil)
     (pdf-info-close)
     (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table)))
-    (pdf-annot-test-add 1 0.2)
-    (pdf-annot-getannots)
-    (set-buffer-modified-p nil)
+    ;; Without unsaved changes: with them, the restart pushes them back,
+    ;; which the tests of the resync check.
     (pdf-info-quit)
     (pdf-info-process-assert-running t)
     (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table)))))
@@ -321,3 +320,220 @@ warns, asks for a report, and keeps the buffer modified."
       ;; keeps the buffer modified.
       (pdf-annot-delete (pdf-annot-test-add 2 0.2))
       (should (buffer-modified-p)))))
+
+;;; The resync after the server died
+
+(defun pdf-annot-test-crash ()
+  "Kill the server, and let its sentinel and the recovery run."
+  (signal-process (pdf-info-process) 'SIGKILL)
+  (dotimes (_ 20)
+    (accept-process-output nil 0.05)))
+
+(defun pdf-annot-test-saved-file (file)
+  "Return the annotations FILE has on disk, as (PAGE TYPE CONTENTS)."
+  (let ((copy (make-temp-file "pdf-annot-test-" nil ".pdf")))
+    (unwind-protect
+        (progn
+          (copy-file file copy t)
+          (prog1 (sort (mapcar (lambda (a)
+                                 (list (alist-get 'page a) (alist-get 'type a)
+                                       (alist-get 'contents a)))
+                               (pdf-info-getannots nil copy))
+                       (lambda (x y) (string< (format "%S" x) (format "%S" y))))
+            (pdf-info-close copy)))
+      (delete-file copy))))
+
+(defun pdf-annot-test-make-changes ()
+  "Edit, delete and add an annotation after a save; return what the
+file should hold once saved again."
+  (let ((a (pdf-annot-test-add 1 0.1)))
+    (save-buffer)
+    (pdf-annot-put a 'contents "edited")
+    ;; One of test.pdf's own annotations.
+    (pdf-annot-delete (cl-find 'squiggly (pdf-annot-getannots 2)
+                               :key #'pdf-annot-get-type))
+    (pdf-annot-test-add 3 0.3)
+    (sort (mapcar (lambda (a)
+                    (list (alist-get 'page a) (alist-get 'type a)
+                          (alist-get 'contents a)))
+                  (pdf-info-getannots))
+          (lambda (x y) (string< (format "%S" x) (format "%S" y))))))
+
+(ert-deftest pdf-annot-resync-restores-the-changes-after-a-crash ()
+  "After the server dies, the changes not saved are pushed to the new one.
+The buffer stays modified, and the next save writes them."
+  (pdf-annot-test-with-copy
+    (let* ((pdf-info-restart-process t)
+           (warning-minimum-log-level :debug)
+           (expected (pdf-annot-test-make-changes))
+           (unsaved (pdf-annot-test-unsaved)))
+      (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
+      (pdf-annot-test-crash)
+      (should (pdf-info-running-p))
+      (should (buffer-modified-p))
+      (should (equal unsaved (pdf-annot-test-unsaved)))
+      (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table)))
+      (should (string-match-p "restored"
+                              (with-current-buffer "*Warnings*" (buffer-string))))
+      (save-buffer)
+      (should (equal expected (pdf-annot-test-saved-file (buffer-file-name)))))))
+
+(ert-deftest pdf-annot-resync-pairs-alike-annotations ()
+  "Two annotations alike are paired in page order: deleting one of them
+before the crash deletes one after it."
+  (pdf-annot-test-with-copy
+    (let ((pdf-info-restart-process t))
+      (pdf-annot-test-add 1 0.1)
+      (pdf-annot-test-add 1 0.1)
+      (save-buffer)
+      (pdf-annot-delete (car (pdf-annot-getannots 1)))
+      (pdf-annot-test-crash)
+      (should (= 1 (length (pdf-info-getannots 1))))
+      (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table))))))
+
+(ert-deftest pdf-annot-resync-waits-for-the-server ()
+  "If the server does not restart, the changes stay in Emacs, and go to
+the next server that starts."
+  (pdf-annot-test-with-copy
+    (let* ((pdf-info-restart-process nil)
+           (warning-minimum-log-level :debug)
+           (expected (pdf-annot-test-make-changes)))
+      (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
+      (pdf-annot-test-crash)
+      (should-not (pdf-info-running-p))
+      (should (buffer-modified-p))
+      (should (string-match-p "kept"
+                              (with-current-buffer "*Warnings*" (buffer-string))))
+      (pdf-info-restart-server)
+      (dotimes (_ 10) (accept-process-output nil 0.05))
+      (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table)))
+      (save-buffer)
+      (should (equal expected (pdf-annot-test-saved-file (buffer-file-name)))))))
+
+(ert-deftest pdf-annot-resync-before-a-save ()
+  "A save while the changes wait for a server pushes them first."
+  (pdf-annot-test-with-copy
+    (let ((expected (let ((pdf-info-restart-process nil))
+                      (prog1 (pdf-annot-test-make-changes)
+                        (pdf-annot-test-crash)))))
+      (let ((pdf-info-restart-process t))
+        (save-buffer))
+      (should (equal expected (pdf-annot-test-saved-file (buffer-file-name)))))))
+
+(defun pdf-annot-test-other-program-writes (file)
+  "Write FILE as another program would: FILE with a text note added on
+page 5, and without the file attachment test.pdf has on page 4."
+  (let ((other (make-temp-file "pdf-annot-test-" nil ".pdf")))
+    (unwind-protect
+        (progn
+          (copy-file file other t)
+          (pdf-info-addannot 5 '(0.5 0.5 0.55 0.55) 'text nil other)
+          (pdf-info-delannot (alist-get 'id (car (pdf-info-getannots 4 other)))
+                             other)
+          (copy-file (pdf-info-save other) file t)
+          (pdf-info-close other)
+          (set-file-times file (time-add nil 10)))
+      (delete-file other))))
+
+(ert-deftest pdf-annot-resync-onto-a-file-changed-on-disk ()
+  "If another program wrote the file, Emacs asks.  Yes puts the changes
+on that version, keeping what the other program did."
+  (pdf-annot-test-with-copy
+    (let ((pdf-info-restart-process t)
+          (warning-minimum-log-level :debug)
+          asked)
+      (pdf-annot-test-make-changes)
+      (let ((unsaved (pdf-annot-test-unsaved)))
+        (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
+        (pdf-annot-test-other-program-writes (buffer-file-name))
+        (cl-letf (((symbol-function 'yes-or-no-p)
+                   (lambda (prompt) (setq asked prompt) t))
+                  ((symbol-function 'ask-user-about-supersession-threat)
+                   #'ignore))
+          (pdf-annot-test-crash))
+        (should (string-match-p "changed on disk" asked))
+        (should (equal unsaved (pdf-annot-test-unsaved)))
+        (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table)))
+        ;; The other program's note is there, its attachment gone, and
+        ;; no bug is reported.
+        (should (cl-find 'text (pdf-info-getannots 5) :key (lambda (a) (alist-get 'type a))))
+        (should-not (pdf-info-getannots 4))
+        (should-not (string-match-p "issues"
+                                    (with-current-buffer "*Warnings*"
+                                      (buffer-string))))))))
+
+(ert-deftest pdf-annot-resync-declined-on-a-file-changed-on-disk ()
+  "Answering no drops the changes and shows the other program's version."
+  (pdf-annot-test-with-copy
+    (let ((pdf-info-restart-process t))
+      (pdf-annot-test-make-changes)
+      (pdf-annot-test-other-program-writes (buffer-file-name))
+      (cl-letf (((symbol-function 'yes-or-no-p) #'ignore)
+                ((symbol-function 'ask-user-about-supersession-threat)
+                 #'ignore))
+        (pdf-annot-test-crash))
+      (should-not (buffer-modified-p))
+      (should-not (pdf-annot-test-unsaved))
+      (should (equal (pdf-annot-test-saved-file (buffer-file-name))
+                     (sort (mapcar (lambda (a)
+                                     (list (alist-get 'page a) (alist-get 'type a)
+                                           (alist-get 'contents a)))
+                                   (pdf-info-getannots))
+                           (lambda (x y) (string< (format "%S" x)
+                                                  (format "%S" y)))))))))
+
+(ert-deftest pdf-annot-resync-unmatched-annotation-is-a-bug ()
+  "An annotation of the file that matches nothing after the reopen,
+though no other program wrote the file, is a bug: Emacs warns and adds
+it again, and the buffer stays modified."
+  (pdf-annot-test-with-copy
+    (let ((pdf-info-restart-process t)
+          (warning-minimum-log-level :debug))
+      (let ((a (pdf-annot-test-add 1 0.1)))
+        (save-buffer)
+        (pdf-annot-test-add 3 0.3)
+        ;; Make the table's file version of A differ from the file.
+        (let* ((table (pdf-annot--table (current-buffer)))
+               (number (gethash (pdf-annot-get-id a)
+                                (pdf-annot--table-numbers table))))
+          (setf (alist-get 'contents (gethash number (pdf-annot--table-saved table)))
+                "not in the file")
+          (setf (alist-get 'contents (gethash number (pdf-annot--table-annotations table)))
+                "not in the file")))
+      (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
+      (pdf-annot-test-crash)
+      (should (buffer-modified-p))
+      (should (string-match-p "fork-pdf-tools/issues"
+                              (with-current-buffer "*Warnings*" (buffer-string))))
+      (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table))))))
+
+(ert-deftest pdf-annot-resync-keeps-an-edit-another-program-removed ()
+  "An edited annotation that another program removed from the file is
+added again with the edit, and no bug is reported."
+  (pdf-annot-test-with-copy
+    (let ((pdf-info-restart-process t)
+          (warning-minimum-log-level :debug)
+          (file (buffer-file-name)))
+      (let ((a (pdf-annot-test-add 1 0.1)))
+        (save-buffer)
+        (pdf-annot-put a 'contents "edited"))
+      ;; The other program removes it.
+      (let ((other (make-temp-file "pdf-annot-test-" nil ".pdf")))
+        (copy-file file other t)
+        (pdf-info-delannot (alist-get 'id (car (pdf-info-getannots 1 other)))
+                           other)
+        (copy-file (pdf-info-save other) file t)
+        (pdf-info-close other)
+        (delete-file other)
+        (set-file-times file (time-add nil 10)))
+      (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
+                ((symbol-function 'ask-user-about-supersession-threat)
+                 #'ignore))
+        (pdf-annot-test-crash))
+      (should (equal '((added 1 highlight)) (pdf-annot-test-unsaved)))
+      (should (equal "edited"
+                     (alist-get 'contents (car (pdf-info-getannots 1)))))
+      (should-not (string-match-p "issues"
+                                  (with-current-buffer "*Warnings*"
+                                    (buffer-string)))))))

@@ -885,11 +885,13 @@ the document after that."
 (ert-deftest pdf-view-server-crash-reloads-unsaved-buffers ()
   "When the server dies, Emacs warns and reloads the buffers it changed.
 
-Their annotations died with the server.  A save must not report success
-for them: the buffer is reloaded from its file and marked unmodified."
+Here the changes cannot be restored, as without pdf-annot's table, and
+they died with the server.  A save must not report success for them: the
+buffer is reloaded from its file and marked unmodified."
   (pdf-view-test-with-renamable-pdf buffer dir
     (with-current-buffer buffer
       (let ((before (length (pdf-info-getannots)))
+            (pdf-info-restore-document-functions nil)
             (pdf-info-restart-process t)
             (warning-minimum-log-level :debug))
         (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
@@ -921,11 +923,13 @@ for them: the buffer is reloaded from its file and marked unmodified."
 (ert-deftest pdf-view-server-crash-without-restart ()
   "With `pdf-info-restart-process' nil, the buffer is marked unmodified.
 
-The server stays dead, so the buffer cannot be reloaded; the warning
-says how to reload it."
+Here the changes cannot be restored, as without pdf-annot's table.  The
+server stays dead, so the buffer cannot be reloaded; the warning says
+how to reload it."
   (pdf-view-test-with-renamable-pdf buffer dir
     (with-current-buffer buffer
       (let ((pdf-info-restart-process nil)
+            (pdf-info-restore-document-functions nil)
             (warning-minimum-log-level :debug))
         (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
         (pdf-view-test-annotate 0.1)
