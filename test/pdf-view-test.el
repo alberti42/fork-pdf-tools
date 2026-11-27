@@ -820,3 +820,65 @@ the document after that."
           (kill-buffer)))
       ;; `pdf-info-close' returns t only for a document still open.
       (should-not (pdf-info-close file)))))
+
+;;; The server dies while a buffer has unsaved annotations
+
+(defun pdf-view-test-wait-for-recovery ()
+  "Let the sentinel of a dead server and the timer it starts run."
+  (dotimes (_ 20)
+    (accept-process-output nil 0.05)))
+
+(ert-deftest pdf-view-server-crash-reloads-unsaved-buffers ()
+  "When the server dies, Emacs warns and reloads the buffers it changed.
+
+Their annotations died with the server.  A save must not report success
+for them: the buffer is reloaded from its file and marked unmodified."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (let ((before (length (pdf-info-getannots)))
+            (pdf-info-restart-process t)
+            (warning-minimum-log-level :debug))
+        (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
+        (pdf-view-test-annotate 0.1)
+        (signal-process (pdf-info-process) 'SIGKILL)
+        (pdf-view-test-wait-for-recovery)
+        (should-not (buffer-modified-p))
+        (should (pdf-info-running-p))
+        (should (= before (length (pdf-info-getannots))))
+        (should (get-buffer "*Warnings*"))
+        (should (string-match-p
+                 (regexp-quote (buffer-name))
+                 (with-current-buffer "*Warnings*" (buffer-string))))))))
+
+(ert-deftest pdf-view-server-quit-is-no-crash ()
+  "Quitting or killing the server on purpose leaves the buffers alone."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (let ((pdf-info-restart-process t))
+        (pdf-view-test-annotate 0.1)
+        (pdf-info-quit nil t)
+        (pdf-view-test-wait-for-recovery)
+        (should (buffer-modified-p))
+        (pdf-info-process-assert-running t)
+        (pdf-info-kill t)
+        (pdf-view-test-wait-for-recovery)
+        (should (buffer-modified-p))))))
+
+(ert-deftest pdf-view-server-crash-without-restart ()
+  "With `pdf-info-restart-process' nil, the buffer is marked unmodified.
+
+The server stays dead, so the buffer cannot be reloaded; the warning
+says how to reload it."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (let ((pdf-info-restart-process nil)
+            (warning-minimum-log-level :debug))
+        (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
+        (pdf-view-test-annotate 0.1)
+        (signal-process (pdf-info-process) 'SIGKILL)
+        (pdf-view-test-wait-for-recovery)
+        (should-not (buffer-modified-p))
+        (should-not (pdf-info-running-p))
+        (should (string-match-p
+                 "Could not reload"
+                 (with-current-buffer "*Warnings*" (buffer-string))))))))

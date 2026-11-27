@@ -398,9 +398,72 @@ starts it"))
       (with-current-buffer " *epdfinfo*"
         (erase-buffer))
       (set-process-query-on-exit-flag proc nil)
+      (set-process-sentinel proc #'pdf-info--process-sentinel)
       (set-process-coding-system proc 'utf-8-unix 'utf-8-unix)
       (setq pdf-info--queue (tq-create proc))))
   pdf-info--queue)
+
+;; * ================================================================== *
+;; * When the server dies
+;; * ================================================================== *
+
+(defun pdf-info--expect-exit ()
+  "Note that the current server process is being stopped on purpose.
+Its sentinel then leaves the PDF buffers alone."
+  (when (processp (pdf-info-process))
+    (process-put (pdf-info-process) 'pdf-info-expected-exit t)))
+
+(defun pdf-info--process-sentinel (process event)
+  "Recover the PDF buffers whose changes died with PROCESS.
+
+EVENT is as for a process sentinel.  When epdfinfo dies without being
+quit or killed, the annotations not saved yet exist nowhere.  The PDF
+buffers that used PROCESS and were modified are recovered by
+`pdf-info--recover-buffers', from a timer: the sentinel may run while a
+request waits for its answer."
+  (unless (or (process-get process 'pdf-info-expected-exit)
+              (process-live-p process))
+    (let ((buffers (cl-remove-if-not
+                    (lambda (buffer)
+                      (eq process (with-current-buffer buffer
+                                    (pdf-info-process))))
+                    (pdf-info-unsaved-pdf-buffers))))
+      (when buffers
+        (run-at-time 0 nil #'pdf-info--recover-buffers
+                     buffers (car (split-string event "\n" t)))))))
+
+(defun pdf-info--recover-buffers (buffers event)
+  "Mark BUFFERS unmodified, warn, and reload them from their files.
+
+BUFFERS are the PDF buffers whose unsaved changes died with the
+server, which ended with EVENT.  Marking them unmodified keeps a save
+from writing the file without those changes and reporting success.
+Reloading them asks the server for the document, which starts the
+server again as `pdf-info-restart-process' says."
+  (setq buffers (cl-remove-if-not #'buffer-live-p buffers))
+  (dolist (buffer buffers)
+    (with-current-buffer buffer
+      (set-buffer-modified-p nil)))
+  (when buffers
+    (display-warning
+     'pdf-tools
+     (format "The epdfinfo server died (%s).  The unsaved changes of \
+these PDF buffers are lost: %s.  They are reloaded from their files."
+             event
+             (mapconcat #'pdf-info--buffer-link buffers ", "))
+     :error)
+    (dolist (buffer buffers)
+      (with-current-buffer buffer
+        (condition-case err
+            (revert-buffer t t)
+          (error
+           (display-warning
+            'pdf-tools
+            (format "Could not reload %s: %s.  Once the server runs, \
+revert the buffer with M-x revert-buffer."
+                    (pdf-info--buffer-link buffer)
+                    (error-message-string err))
+            :error)))))))
 
 (when (< emacs-major-version 27)
   (advice-add 'tq-process-buffer :around #'pdf-info--tq-workaround))
@@ -1050,6 +1113,7 @@ restart it."
                  'run))
       (when (and (local-variable-p 'pdf-info--queue)
                  (processp (pdf-info-process)))
+        (pdf-info--expect-exit)
         (tq-close pdf-info--queue))
       (set (make-local-variable 'pdf-info--queue) nil)
       (pdf-info-process-assert-running t)
@@ -1594,6 +1658,7 @@ Return non-nil if the server quit or was not running."
             (not (pdf-info-running-p))
             (pdf-info-check-unsaved-pdf-buffers))
     (when (pdf-info-running-p)
+      (pdf-info--expect-exit)
       (let ((pdf-info-asynchronous
              (if timeout (lambda (&rest _))
                pdf-info-asynchronous)))
@@ -1639,6 +1704,7 @@ Return non-nil if the server was killed or was not running."
             (not (pdf-info-running-p))
             (pdf-info-check-unsaved-pdf-buffers))
     (when (processp (pdf-info-process))
+      (pdf-info--expect-exit)
       (tq-close pdf-info--queue))
     (setq pdf-info--queue nil)
     t))
