@@ -21,8 +21,9 @@ The annotations die with the process.  The next request fails with "The epdfinfo
 Decided, until the annotation journal replaces it: when epdfinfo dies,
 - restart it;
 - warn, naming each PDF buffer that had unsaved changes.  The buffer's modified flag tells which: the annotation commands set it (=lisp/pdf-annot.el:497=, =603=, =1110=) and a save clears it (=lisp/pdf-view.el:870=);
-- reload those buffers from their files and mark them unmodified, so a save can no longer pretend to save the lost annotations;
-- later, when backups exist, offer to restore from the last one.
+- reload those buffers from their files and mark them unmodified, so a save can no longer pretend to save the lost annotations.
+
+No offer to restore from a backup: the backup holds the file as it was before the first save of the session, older than the last save that the reload gives.
 
 Checked 2026-11-27: the epdfinfo process has no sentinel (the only ~set-process-sentinel~, =lisp/pdf-util.el:1007=, is for another process), and ~pdf-info-close-document-hook~ runs only from ~pdf-info-close~ (=lisp/pdf-info.el:1236=), never when the process dies.  Emacs notices the crash only at the next request, in ~pdf-info-process-assert-running~ (=lisp/pdf-info.el:358=).  So the fix adds a sentinel to the process, which warns at the moment of the crash rather than at the user's next action.
 
