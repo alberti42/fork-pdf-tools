@@ -95,7 +95,7 @@
   "Filename of the epdfinfo executable."
   :type 'file)
 
-(defconst pdf-info-epdfinfo-version "1.1.0"
+(defconst pdf-info-epdfinfo-version "1.2.0"
   "The version of epdfinfo these Lisp files expect.
 
 It is a version in Semantic Versioning 2.0.0, equal to
@@ -662,7 +662,7 @@ interrupted."
   "Transform a RESPONSE to CMD into a Lisp form."
   (cl-case cmd
     (open nil)
-    (close (equal "1" (caar response)))
+    ((close rename) (equal "1" (caar response)))
     (number-of-pages (string-to-number (caar response)))
     (charlayout
      (mapcar (lambda (elt)
@@ -1302,6 +1302,26 @@ This command is rarely needed, see also `pdf-info-open'."
             (run-hooks 'pdf-info-close-document-hook))
         (with-temp-buffer
           (run-hooks 'pdf-info-close-document-hook))))))
+
+(defun pdf-info-rename-supported-p ()
+  "Return non-nil if the server can rename an open document.
+It needs epdfinfo 1.2.0, and documents held in memory, which do not
+need their file once open."
+  (and pdf-info--server-version
+       (not (version< pdf-info--server-version "1.2.0"))
+       (pdf-info-documents-in-memory-p)))
+
+(defun pdf-info-rename (newname &optional file-or-buffer)
+  "Have the server name the open document of FILE-OR-BUFFER NEWNAME.
+
+The document stays as it is in memory: its annotations, saved or not,
+keep their names.  A document open under NEWNAME is closed first.
+Return t if a document was open, otherwise nil.  See
+`pdf-info-rename-supported-p' for the server it needs."
+  (pdf-info-query
+   'rename
+   (pdf-info--normalize-file-or-buffer file-or-buffer)
+   newname))
 
 (defun pdf-info-encrypted-p (&optional file-or-buffer)
   "Return non-nil if FILE-OR-BUFFER requires a password.
