@@ -868,7 +868,12 @@ has put the document in the buffer for Emacs to write."
               (setq pdf-view--server-file-name saved-to))
             (when written
               (set-buffer-modified-p nil)
-              (clear-visited-file-modtime)))
+              ;; Record the time of the file just written, as Emacs
+              ;; does after writing a buffer.  `basic-save-buffer'
+              ;; compares it with the file before the next save, and
+              ;; asks before overwriting a file another program wrote
+              ;; since.
+              (set-visited-file-modtime)))
         (when (file-exists-p tempfile)
           (delete-file tempfile)))
       written)))

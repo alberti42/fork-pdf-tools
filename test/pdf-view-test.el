@@ -747,3 +747,47 @@ the old name again once it has closed it."
         (pdf-view-test-annotate 0.1)
         (save-buffer)
         (should (= (1+ before) (pdf-view-test-saved-annotation-count new)))))))
+
+;;; Saving over a file another program changed
+
+(ert-deftest pdf-view-save-asks-when-the-file-changed-on-disk ()
+  "A save after another program wrote the file asks before overwriting it.
+
+The first save must leave Emacs knowing the file's modification time.
+Then Emacs warns at the first change after the file changed, and
+`basic-save-buffer' asks before writing.  Answering no leaves the other
+program's version on disk and the buffer modified."
+  ;; userlock.el, loaded now: loading it on the first warning would define
+  ;; `ask-user-about-supersession-threat' over the binding below.
+  (load "userlock" nil t)
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (let ((test-pdf (expand-file-name "test.pdf")))
+     (with-current-buffer buffer
+      (let ((file (buffer-file-name))
+            (other (expand-file-name "other.pdf" dir))
+            (before (length (pdf-info-getannots)))
+            (warned nil)
+            (asked nil))
+        (pdf-view-test-annotate 0.1)
+        (save-buffer)
+        (should (verify-visited-file-modtime))
+        ;; Another program writes the file: test.pdf with two annotations
+        ;; of its own, a second later.
+        (copy-file test-pdf other)
+        (pdf-info-addannot 1 '(0.1 0.5 0.5 0.55) 'highlight nil other)
+        (pdf-info-addannot 1 '(0.1 0.6 0.5 0.65) 'highlight nil other)
+        (copy-file (pdf-info-save other) file t)
+        (pdf-info-close other)
+        (set-file-times file (time-add nil 10))
+        ;; Emacs warns at the first change after that, when it locks the
+        ;; file; going on edits the buffer.
+        (cl-letf (((symbol-function 'ask-user-about-supersession-threat)
+                   (lambda (_file) (setq warned t))))
+          (pdf-view-test-annotate 0.2))
+        (should warned)
+        (cl-letf (((symbol-function 'yes-or-no-p)
+                   (lambda (prompt) (setq asked prompt) nil)))
+          (should-error (save-buffer)))
+        (should (string-match-p "has changed since visited or saved" asked))
+        (should (= (+ 2 before) (pdf-view-test-saved-annotation-count file)))
+        (should (buffer-modified-p)))))))
