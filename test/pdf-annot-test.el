@@ -269,8 +269,10 @@ The caller gets the answer, as for an asynchronous request."
       (should (buffer-modified-p)))))
 
 (ert-deftest pdf-annot-first-change-loads-the-table ()
-  "The first change of an annotation reads the table, also when nothing
-has loaded pdf-annot yet.  Run in another Emacs, without pdf-annot."
+  "In a fresh Emacs, the first change of an annotation is recorded.
+Nothing but `pdf-view-mode' loads pdf-annot there: it does to look for
+an automatic save of the annotations, and pdf-info would load it at the
+first change."
   (let* ((dir (make-temp-file "pdf-annot-test-" t))
          (file (expand-file-name "a.pdf" dir))
          (emacs (expand-file-name invocation-name invocation-directory))
@@ -298,7 +300,6 @@ has loaded pdf-annot yet.  Run in another Emacs, without pdf-annot."
                           (call-process emacs nil t nil "-Q" "--batch"
                                         "--eval" (prin1-to-string form))
                           (buffer-string))))
-            (should (string-match-p "loaded-before:nil" output))
             (should (string-match-p "loaded-after:t" output))
             (should (string-match-p "unsaved:(added)" output))))
       (delete-directory dir t))))
@@ -629,3 +630,105 @@ added again with the edit, and no bug is reported."
       (should-not (string-match-p "issues"
                                   (with-current-buffer "*Warnings*"
                                     (buffer-string)))))))
+
+;;; Auto-save
+
+(defun pdf-annot-test-auto-save-file ()
+  "Return the auto-save file of the current buffer's annotations."
+  (expand-file-name (concat "#" (file-name-nondirectory (buffer-file-name))
+                            ".annotations.eld#")
+                    (file-name-directory (buffer-file-name))))
+
+(ert-deftest pdf-annot-auto-save-after-each-change ()
+  "Each change writes the unsaved changes to #FILE.pdf.annotations.eld#;
+a save deletes it, and so does undoing the only change."
+  (pdf-annot-test-with-copy
+    (let ((auto-save-default t)
+          (file (pdf-annot-test-auto-save-file)))
+      (should (equal file (pdf-annot--auto-save-file-name)))
+      (let ((a (pdf-annot-test-add 1 0.1)))
+        (should (file-exists-p file))
+        (with-temp-buffer
+          (insert-file-contents file)
+          (should (search-forward "written by the automatic save" nil t)))
+        (pdf-annot-delete a))
+      (should-not (file-exists-p file))
+      (pdf-annot-test-add 1 0.2)
+      (should (file-exists-p file))
+      (save-buffer)
+      (should-not (file-exists-p file)))))
+
+(ert-deftest pdf-annot-auto-save-follows-auto-save-default ()
+  "With `auto-save-default' nil, nothing is written."
+  (pdf-annot-test-with-copy
+    (let ((auto-save-default nil))
+      (pdf-annot-test-add 1 0.1)
+      (should-not (file-exists-p (pdf-annot-test-auto-save-file))))))
+
+(ert-deftest pdf-annot-auto-save-follows-a-buffer-local-value ()
+  "A buffer-local `auto-save-default', as the README sets it from
+`pdf-view-mode-hook', applies to the PDF buffer only."
+  (pdf-annot-test-with-copy
+    (let ((auto-save-default t))
+      (setq-local auto-save-default nil)
+      (pdf-annot-test-add 1 0.1)
+      (should-not (file-exists-p (pdf-annot-test-auto-save-file)))
+      (kill-local-variable 'auto-save-default)))
+  (pdf-annot-test-with-copy
+    (let ((auto-save-default nil))
+      (setq-local auto-save-default t)
+      (pdf-annot-test-add 1 0.1)
+      (should (file-exists-p (pdf-annot-test-auto-save-file)))
+      (kill-local-variable 'auto-save-default))))
+
+(ert-deftest pdf-annot-auto-save-deleted-on-revert-kept-on-kill ()
+  "A revert drops the changes and deletes the file.  A kill keeps it,
+unless `kill-buffer-delete-auto-save-files' says otherwise."
+  (pdf-annot-test-with-copy
+    (let ((auto-save-default t)
+          (file (pdf-annot-test-auto-save-file)))
+      (pdf-annot-test-add 1 0.1)
+      (revert-buffer t t)
+      (should-not (file-exists-p file))
+      (pdf-annot-test-add 1 0.1)
+      (let ((kill-buffer-delete-auto-save-files nil))
+        (set-buffer-modified-p nil)
+        (pdf-annot--auto-save-delete-on-kill))
+      (should (file-exists-p file))
+      (let ((kill-buffer-delete-auto-save-files t))
+        (pdf-annot--auto-save-delete-on-kill))
+      (should-not (file-exists-p file)))))
+
+(ert-deftest pdf-annot-auto-save-recovered-after-emacs-died ()
+  "After Emacs died with unsaved annotations, visiting the PDF warns, and
+`pdf-annot-recover-unsaved' puts them back."
+  (pdf-annot-test-with-copy
+    (let* ((auto-save-default t)
+           (warning-minimum-log-level :debug)
+           (pdf (buffer-file-name))
+           (expected (pdf-annot-test-make-changes))
+           (unsaved (pdf-annot-test-unsaved))
+           (file (pdf-annot-test-auto-save-file)))
+      (should (file-exists-p file))
+      ;; Emacs dies: the buffer goes without a save, nothing else runs.
+      (set-buffer-modified-p nil)
+      (let (kill-buffer-hook) (kill-buffer))
+      ;; The next Emacs starts its own server.
+      (pdf-info-quit nil t)
+      (pdf-info-process-assert-running t)
+      (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
+      (set-file-times file (time-add nil 10))
+      (with-current-buffer (find-file-noselect pdf)
+        (unless (derived-mode-p 'pdf-view-mode) (pdf-view-mode))
+        (should (string-match-p "pdf-annot-recover-unsaved"
+                                (with-current-buffer "*Warnings*"
+                                  (buffer-string))))
+        (should-not (buffer-modified-p))
+        (pdf-annot-recover-unsaved)
+        (should (equal unsaved (pdf-annot-test-unsaved)))
+        (should (buffer-modified-p))
+        (save-buffer)
+        (should (equal expected (pdf-annot-test-saved-file pdf)))
+        (should-not (file-exists-p file))
+        (set-buffer-modified-p nil)
+        (let (kill-buffer-hook) (kill-buffer))))))

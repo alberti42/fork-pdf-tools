@@ -556,10 +556,12 @@ ones come in page order, then the deleted ones."
 
 (defun pdf-annot--table-update-modified (table)
   "Set the buffer's modified flag from TABLE's changes not saved.
-A TABLE that does not know every such change only sets it."
+A TABLE that does not know every such change only sets it.  Then write
+the changes to the auto-save file: see `pdf-annot--auto-save'."
   (if (pdf-annot--table-complete table)
       (set-buffer-modified-p (and (pdf-annot--table-unsaved table) t))
-    (set-buffer-modified-p t)))
+    (set-buffer-modified-p t))
+  (pdf-annot--auto-save table))
 
 (defun pdf-annot--table-mark-saved ()
   "Take the annotations of the table as what the file has now.
@@ -812,7 +814,9 @@ unsaved annotations are written to %s, which opens."
                                            (file-name-nondirectory
                                             (pdf-annot--unsaved-file-name)))))))))
           (progn
-            (pdf-annot--table-keep)
+            (pdf-annot--table-keep
+             "The user dropped them: after the epdfinfo server had died,
+another program changed the PDF.")
             (setq pdf-annot--table nil)
             (revert-buffer t t)
             nil)
@@ -872,12 +876,14 @@ order, the deleted ones last."
        (mapcar (lambda (deleted) (list 'deleted (strip (cdr deleted))))
                (reverse (pdf-annot--table-deleted table)))))))
 
-(defun pdf-annot-write-unsaved (file &optional buffer)
+(defun pdf-annot-write-unsaved (file &optional buffer origin)
   "Write the unsaved annotation changes of BUFFER to FILE, and return FILE.
 
 BUFFER defaults to the current buffer.  FILE holds Lisp data that
-`pdf-annot-apply-unsaved' reads.  This needs no server: the changes
-come from the table Emacs keeps of the buffer's annotations."
+`pdf-annot-apply-unsaved' reads.  ORIGIN, if non-nil, is a sentence for
+the comment at the top of FILE, saying why pdf-tools wrote it, as lines
+without the comment start.  This needs no server: the changes come from
+the table Emacs keeps of the buffer's annotations."
   (interactive
    (list (read-file-name "Write unsaved annotations to: " nil nil nil
                          (pdf-annot--unsaved-file-name))))
@@ -891,7 +897,7 @@ come from the table Emacs keeps of the buffer's annotations."
       (insert (format ";; -*- mode: lisp-data -*-
 ;; The unsaved annotations of %s,
 ;; written by pdf-tools on %s.
-;;
+%s;;
 ;; It holds only the changes not saved; the annotations saved in the
 ;; PDF are not in it.  To put the changes back, visit the PDF and run
 ;; M-x pdf-annot-apply-unsaved.
@@ -900,7 +906,11 @@ come from the table Emacs keeps of the buffer's annotations."
 ;; CURRENT its version with the change.
 
 "
-                      pdf (format-time-string "%F %T")))
+                      pdf (format-time-string "%F %T")
+                      (if origin
+                          (mapconcat (lambda (line) (concat ";; " line "\n"))
+                                     (split-string origin "\n") "")
+                        "")))
       ;; One key per line and one change after the other, so that the
       ;; changes start near the left margin.
       (let ((print-length nil)
@@ -991,13 +1001,104 @@ them to %s? "
         (message "Applied the changes of %s" (file-name-nondirectory file))))
     (nreverse unplaced)))
 
-(defun pdf-annot--table-keep ()
+(defun pdf-annot--table-keep (&optional origin)
   "Write the unsaved changes of the current buffer to a file, show it,
-and return its name.  It is on `pdf-info-keep-unrestored-functions'."
+and return its name.  It is on `pdf-info-keep-unrestored-functions'.
+ORIGIN is as for `pdf-annot-write-unsaved', and defaults to the server
+not started again after crashes."
   (let ((file (pdf-annot--unsaved-file-name)))
-    (pdf-annot-write-unsaved file)
+    (pdf-annot-write-unsaved
+     file nil
+     (or origin
+         "The epdfinfo server had died, and was not started again."))
     (display-buffer (find-file-noselect file))
     file))
+
+;; * Auto-save
+
+;; After each change of an annotation, the unsaved changes are written
+;; to the auto-save file of the PDF's annotations, in the format of
+;; `pdf-annot-write-unsaved'.  It is deleted when the PDF is saved or
+;; reverted.  Visiting a PDF whose auto-save file is newer warns, and
+;; `pdf-annot-recover-unsaved' puts the changes back.  Stage 4 of the
+;; design.
+
+(defun pdf-annot--auto-save-file-name (&optional buffer)
+  "Return the auto-save file of the annotations of BUFFER's PDF, or nil.
+It is the auto-save name Emacs gives the file FILE.pdf.annotations.eld,
+e.g. #FILE.pdf.annotations.eld#, in the place
+`auto-save-file-name-transforms' says."
+  (with-current-buffer (or buffer (current-buffer))
+    (let ((pdf (buffer-file-name (or (buffer-base-buffer) (current-buffer)))))
+      (when pdf
+        (let ((buffer-file-name (concat pdf ".annotations.eld")))
+          (make-auto-save-file-name))))))
+
+(defun pdf-annot--auto-save (&optional table)
+  "Write the unsaved changes of TABLE to the auto-save file, or delete it.
+TABLE defaults to the table of the current buffer, which is its own.
+Nothing is written if `auto-save-default' is nil, or while TABLE does
+not know every change not saved.  An error only shows a message: it
+must not stop the change that came first."
+  (let ((table (or table pdf-annot--table))
+        (file (pdf-annot--auto-save-file-name)))
+    (condition-case err
+        (cond
+         ((null file))
+         ((and table (pdf-annot--table-pending-p table))
+          (when auto-save-default
+            (make-directory (file-name-directory file) t)
+            (let ((inhibit-message t))
+              (pdf-annot-write-unsaved
+               file nil
+               "It was written by the automatic save, after a change of an
+annotation, and is deleted when the PDF is saved.  In a buffer
+visiting the PDF, M-x pdf-annot-recover-unsaved puts the changes back."))))
+         ((file-exists-p file)
+          (delete-file file)))
+      (error
+       (message "Could not auto-save the annotations of %s: %s"
+                (buffer-name) (error-message-string err))))))
+
+(defun pdf-annot--auto-save-delete ()
+  "Delete the auto-save file of the current buffer's annotations.
+It is on `after-save-hook' and `after-revert-hook', and on
+`kill-buffer-hook' if `kill-buffer-delete-auto-save-files' is non-nil."
+  (when (pdf-annot--table-buffer-p (current-buffer))
+    (let ((file (pdf-annot--auto-save-file-name)))
+      (when (and file (file-exists-p file))
+        (delete-file file)))))
+
+(defun pdf-annot--auto-save-delete-on-kill ()
+  "Delete the auto-save file on killing the buffer, as Emacs does for
+its own if `kill-buffer-delete-auto-save-files' is non-nil."
+  (when (and (bound-and-true-p kill-buffer-delete-auto-save-files)
+             ;; An indirect buffer leaves its base buffer the changes.
+             (not (buffer-base-buffer)))
+    (pdf-annot--auto-save-delete)))
+
+;;;###autoload
+(defun pdf-annot--auto-save-check ()
+  "Warn if the PDF of the current buffer has a newer auto-save file.
+`pdf-view-mode' calls this."
+  (let ((file (pdf-annot--auto-save-file-name))
+        (pdf (buffer-file-name)))
+    (when (and file pdf (file-exists-p file) (file-newer-than-file-p file pdf))
+      (display-warning
+       'pdf-tools
+       (format "%s has unsaved annotations from an automatic save, in %s.  \
+M-x pdf-annot-recover-unsaved puts them back."
+               (buffer-name) file)))))
+
+(defun pdf-annot-recover-unsaved ()
+  "Put back the unsaved annotations of the automatic save of this PDF.
+They become unsaved changes of the buffer, as when they were made."
+  (interactive)
+  (pdf-util-assert-pdf-buffer)
+  (let ((file (pdf-annot--auto-save-file-name)))
+    (unless (and file (file-exists-p file))
+      (user-error "%s has no automatic save of annotations" (buffer-name)))
+    (pdf-annot-apply-unsaved file)))
 
 (defun pdf-annot--table-prepare (file-or-buffer)
   "Read the table of FILE-OR-BUFFER, if it is not read yet.
@@ -1083,6 +1184,9 @@ annotations anew when it opens the document again."
           #'pdf-annot--table-prepare)
 (add-hook 'pdf-info-annotation-change-functions #'pdf-annot--table-note-change)
 (add-hook 'after-save-hook #'pdf-annot--table-mark-saved)
+(add-hook 'after-save-hook #'pdf-annot--auto-save-delete)
+(add-hook 'after-revert-hook #'pdf-annot--auto-save-delete)
+(add-hook 'kill-buffer-hook #'pdf-annot--auto-save-delete-on-kill)
 (add-hook 'pdf-info-restore-document-functions #'pdf-annot--table-restore)
 (add-hook 'pdf-info-unrestored-document-functions
           #'pdf-annot--table-unrestored-p)

@@ -94,7 +94,11 @@ The buffer is modified exactly when the table has a change not saved.  The annot
    - An edit is pushed with the properties that differ and that epdfinfo can set; a markup annotation's edges follow its markup edges.
    - No command runs the resync by hand.
    - After a crash the server starts again without asking, whatever ~pdf-info-restart-process~ says: the user has work to restore.  After 3 crashes within 60 seconds, or if it cannot be started, Emacs gives up: no request starts it, not even a save, until =M-x pdf-info-restart-server=, which resets the count and restores the changes.  Meanwhile the changes stay in Emacs, and are written to =FILE.pdf.unsaved-annotations.eld= next to the PDF, which Emacs opens, so the user sees the annotations are there.  The file holds only the changes not saved, as =(added CURRENT)=, =(edited ON-FILE CURRENT)= and =(deleted ON-FILE)=, ON-FILE the version on file of the annotation, with the full path of the PDF and a format version; ~pdf-annot-apply-unsaved~ puts them back.  This is close to stage 4, whose auto-save can use the same format.  A buffer whose changes the table cannot push still gets fix A's reload.
-4. Auto-save: the changes not saved are written to the buffer's auto-save file as Lisp data, and =M-x recover-file= pushes them with the resync.  This removes the loss after an Emacs crash.
+4. Auto-save: the changes not saved are written to the buffer's auto-save file as Lisp data, and =M-x recover-file= pushes them with the resync.  This removes the loss after an Emacs crash.  Done 2026-11-28 (branch =feat/annotation-autosave=), decided with Andrea:
+   - The file is written after every change of an annotation: changes are rare and the file small, so an Emacs crash loses nothing.
+   - It is =#FILE.pdf.annotations.eld#=, the auto-save name of =FILE.pdf.annotations.eld= from ~make-auto-save-file-name~, so it follows ~auto-save-file-name-transforms~; not a visible file next to the PDF, which Nextcloud would sync at each change.  It has the format of the .eld file of stage 3, and its comment says the automatic save wrote it.
+   - It is written if ~auto-save-default~ is non-nil, deleted at a save and a revert, and at a kill only if ~kill-buffer-delete-auto-save-files~ is non-nil.
+   - Visiting a PDF whose auto-save file is newer warns; ~pdf-annot-recover-unsaved~ applies it.  =M-x recover-file= is not used: it puts the auto-save file into the buffer as text.
 
 * Separate from this design
 
