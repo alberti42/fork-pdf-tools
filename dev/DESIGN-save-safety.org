@@ -24,6 +24,8 @@ Decided, until the annotation journal replaces it: when epdfinfo dies,
 - reload those buffers from their files and mark them unmodified, so a save can no longer pretend to save the lost annotations;
 - later, when backups exist, offer to restore from the last one.
 
+Checked 2026-11-27: the epdfinfo process has no sentinel (the only ~set-process-sentinel~, =lisp/pdf-util.el:1007=, is for another process), and ~pdf-info-close-document-hook~ runs only from ~pdf-info-close~ (=lisp/pdf-info.el:1236=), never when the process dies.  Emacs notices the crash only at the next request, in ~pdf-info-process-assert-running~ (=lisp/pdf-info.el:358=).  So the fix adds a sentinel to the process, which warns at the moment of the crash rather than at the user's next action.
+
 epdfinfo can change a document only through =addannot=, =delannot= and =editannot=; its other commands read, and =save= writes the document out.  So annotations are the only changes that can be lost.
 
 The annotation journal removes the loss itself: Emacs holds the annotations and pushes the unsaved ones again after the restart.
@@ -32,7 +34,7 @@ The annotation journal removes the loss itself: Emacs holds the annotations and 
 
 The write function calls ~clear-visited-file-modtime~ after every save (=lisp/pdf-view.el:871=), so Emacs no longer knows when the file last changed.  If Nextcloud brings in another version, or LaTeX writes the file, the next save overwrites it without the question Emacs normally asks.  In the test, an annotation another program had added was gone after one save.  Upstream =master= does the same.
 
-Decided: after writing the file, record its modification time with ~set-visited-file-modtime~ instead of clearing it.  Emacs's own check before a save then works again.  A hash of the file is not needed: it would only catch another program writing the file and leaving exactly the same modification time.
+Decided: after writing the file, record its modification time with ~set-visited-file-modtime~ instead of clearing it.  Emacs's own check before a save then works again: ~basic-save-buffer~ compares the modification time, and asks "%s has changed since visited or saved.  Save anyway?", before it runs ~write-contents-functions~ (checked 2026-11-27 in =files.el= of Andrea's Emacs).  A hash of the file is not needed: it would only catch another program writing the file and leaving exactly the same modification time.
 
 Open: what to do on a mismatch.
 - Keep Emacs's question, "file changed since visited or saved; save anyway?".  Users know it, and it needs no code.  But it gives no hint, and answering =y= overwrites the other version.
