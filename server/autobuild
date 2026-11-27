@@ -267,10 +267,12 @@ os_openbsd() {
         return 1
     fi
     PKGCMD=pkg_add
-    PKGARGS="-uU"
-    PACKAGES="autoconf%2.69 automake%1.15 poppler poppler-utils png"
-    export AUTOCONF_VERSION=2.69
-    export AUTOMAKE_VERSION=1.15
+    # -I: install without questions.  -u would only update installed
+    # packages.
+    PKGARGS="-I"
+    PACKAGES="autoconf%2.72 automake%1.16 poppler png"
+    export AUTOCONF_VERSION=2.72
+    export AUTOMAKE_VERSION=1.16
     return 0
 }
 
@@ -514,6 +516,7 @@ os_opensuse() {
     PACKAGES="make
               automake
               autoconf
+              gawk
               gcc
               libpng16-devel
               libpng16-compat-devel

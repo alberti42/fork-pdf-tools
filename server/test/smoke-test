@@ -27,6 +27,8 @@ name=$copy
 if command -v cygpath >/dev/null 2>&1; then
     name=$(cygpath -m "$copy")
 fi
+# A colon separates the arguments of a request, as in a Windows path.
+name=$(printf '%s' "$name" | sed 's/:/\\:/g')
 
 output=$(printf '%s\n' \
     "open:$name:" \

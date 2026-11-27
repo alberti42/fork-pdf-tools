@@ -42,7 +42,8 @@ jobs:
             prepare: 'true'
           - name: CentOS Stream 9
             image: quay.io/centos/centos:stream9
-            prepare: 'true'
+            # dnf will not import a key unattended; a user answers it.
+            prepare: rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-*
           - name: Arch
             image: archlinux:latest
             prepare: pacman -Sy --noconfirm
@@ -163,6 +164,9 @@ jobs:
         if: matrix.os == 'netbsd'
         uses: vmactions/netbsd-vm@v1
         with:
+          # The newest release can come before its packages: 11.0 has no
+          # poppler-glib yet.
+          release: '10.1'
           usesh: true
           # autobuild installs with pkgin, which NetBSD does not install
           # by default.
