@@ -22,13 +22,18 @@ pdf=${2:-../test/test.pdf}
 copy=$(mktemp "${TMPDIR:-/tmp}/epdfinfo-smoke.XXXXXX") || exit 1
 trap 'rm -f "$copy"' EXIT
 cp "$pdf" "$copy" || exit 1
+# A native Windows program, built with MSYS2, cannot open an MSYS path.
+name=$copy
+if command -v cygpath >/dev/null 2>&1; then
+    name=$(cygpath -m "$copy")
+fi
 
 output=$(printf '%s\n' \
-    "open:$copy:" \
-    "number-of-pages:$copy" \
-    "renderpage:$copy:1:200" \
-    "addannot:$copy:1:highlight:0:0.1 0.1 0.5 0.15:0.1 0.1 0.5 0.15" \
-    "save:$copy" \
+    "open:$name:" \
+    "number-of-pages:$name" \
+    "renderpage:$name:1:200" \
+    "addannot:$name:1:highlight:0:0.1 0.1 0.5 0.15:0.1 0.1 0.5 0.15" \
+    "save:$name" \
     "quit" | "$epdfinfo")
 status=$?
 printf '%s\n' "$output"

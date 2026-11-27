@@ -57,7 +57,8 @@ jobs:
             prepare: xbps-install -Syu xbps
           - name: NixOS
             image: nixos/nix:latest
-            prepare: 'true'
+            # The image has no sed, which autobuild needs, unlike NixOS.
+            prepare: nix --extra-experimental-features "nix-command flakes" profile install nixpkgs#gnused
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -163,6 +164,9 @@ jobs:
         uses: vmactions/netbsd-vm@v1
         with:
           usesh: true
+          # autobuild installs with pkgin, which NetBSD does not install
+          # by default.
+          prepare: pkg_add pkgin
           run: |
             cd server
             yes | ./autobuild && test/smoke-test
@@ -170,6 +174,8 @@ jobs:
         if: matrix.os == 'openbsd'
         uses: vmactions/openbsd-vm@v1
         with:
+          # The newest release can come before its packages.
+          release: '7.8'
           usesh: true
           run: |
             cd server

@@ -218,12 +218,21 @@ os_centos() {
     else
         PKGARGS=install
     fi
+    PKGCONFIG=pkgconfig
+    VERSION=$(source_var /etc/os-release VERSION_ID)
+    if [ -n "$VERSION" ] && [ "${VERSION%%.*}" -ge 9 ]; then
+        # poppler's development files are in the CRB repository, which is
+        # not enabled by default; enable it for this command only.
+        PKGCMD=dnf
+        PKGARGS="install --enablerepo=crb"
+        PKGCONFIG=pkgconf-pkg-config
+    fi
     PACKAGES="autoconf
               automake
               gcc
               libpng-devel
               make
-              pkgconfig
+              $PKGCONFIG
               poppler-devel
               poppler-glib-devel
               zlib-devel"
@@ -367,6 +376,17 @@ os_msys2() {
                       mingw-w64-ucrt-x86_64-pkgconf
                       mingw-w64-ucrt-x86_64-openssl
                       mingw-w64-ucrt-x86_64-zlib" ;;
+        CLANG64)
+            PACKAGES="base-devel
+                      autoconf
+                      automake
+                      mingw-w64-clang-x86_64-libpng
+                      mingw-w64-clang-x86_64-poppler
+                      mingw-w64-clang-x86_64-imagemagick
+                      mingw-w64-clang-x86_64-toolchain
+                      mingw-w64-clang-x86_64-pkgconf
+                      mingw-w64-clang-x86_64-openssl
+                      mingw-w64-clang-x86_64-zlib" ;;
         MSYS)
             case $(uname -m) in
                 x86_64)
@@ -425,7 +445,7 @@ os_nixos() {
     if [ -n "$DRY_RUN" ]; then
         return 0
     fi
-    if ! nix-instantiate --eval -E "<nixpkgs>" &>/dev/null; then
+    if ! nix-instantiate --eval -E "<nixpkgs>" >/dev/null 2>&1; then
       echo "File 'nixpkgs' was not found in the Nix path. Using NixOS/nixpkgs"
       NIX_PATH="nixpkgs=https://github.com/nixos/nixpkgs/archive/master.tar.gz:$NIX_PATH"
     fi
@@ -467,6 +487,7 @@ os_void() {
     fi
     PACKAGES="autoconf
               automake
+              gcc
               libpng-devel
               poppler-devel
               poppler-glib-devel
@@ -502,7 +523,7 @@ os_opensuse() {
               glib2-devel
               pkgconf"
     PKGCMD=zypper
-    PKGARGS="install"
+    PKGARGS="--non-interactive install"
     return 0
 }
 
@@ -631,7 +652,10 @@ if [ -n "$PKGCMD" ];then
             exec_privileged $PKGCMD $PKGARGS $PACKAGES
         else
             $PKGCMD $PKGARGS $PACKAGES
-        fi
+        fi || {
+            echo "Installing the packages failed: $PKGCMD $PKGARGS $PACKAGES"
+            exit_fail
+        }
     fi
     echo
 fi
