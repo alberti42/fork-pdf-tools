@@ -612,12 +612,29 @@ has."
     (when buffer
       (pdf-annot--table buffer))))
 
+(defun pdf-annot--table-lost-track (what)
+  "Drop the table, which lost track of the server's document, and warn.
+WHAT says how.  The buffer stays modified until it is saved: a table
+read now could not tell the changes not saved from the file."
+  (setq pdf-annot--table nil)
+  (set-buffer-modified-p t)
+  (display-warning
+   'pdf-tools
+   (format "The annotations Emacs keeps for %s no longer match the \
+document epdfinfo has: %s.  The buffer stays modified until you save \
+it.  This is a bug in pdf-tools; please report it at \
+https://github.com/alberti42/fork-pdf-tools/issues, with the steps that \
+led to it."
+           (buffer-name) what)
+   :error))
+
 (defun pdf-annot--table-note-change (operation value file-or-buffer)
   "Record in the table a change the server made.
 It is on `pdf-info-annotation-change-functions', which see for
 OPERATION, VALUE and FILE-OR-BUFFER.  Then set the buffer's modified
-flag from the changes not saved.  A change the table cannot place drops
-the table, which is then read again, and marks the buffer modified."
+flag from the changes not saved.  The table is read before each change,
+so a change it cannot place is a bug: see
+`pdf-annot--table-lost-track'."
   (let ((buffer (pdf-annot--table-document-buffer file-or-buffer)))
     (when buffer
       (with-current-buffer (or (buffer-base-buffer buffer) buffer)
@@ -629,13 +646,17 @@ the table, which is then read again, and marks the buffer modified."
                                        value)
                                      (pdf-annot--table-numbers table)))))
           (pcase operation
-            ((guard (null table)) (set-buffer-modified-p t))
+            ((guard (null table))
+             (pdf-annot--table-lost-track
+              (format "%s of an annotation, with no table" operation)))
             ('add
              (pdf-annot--table-insert table value)
              (pdf-annot--table-update-modified table))
             ((guard (null number))
-             (setq pdf-annot--table nil)
-             (set-buffer-modified-p t))
+             (pdf-annot--table-lost-track
+              (format "%s of %s, which it does not know"
+                      operation
+                      (if (eq operation 'edit) (alist-get 'id value) value))))
             ('edit
              (puthash number (copy-tree value)
                       (pdf-annot--table-annotations table))
