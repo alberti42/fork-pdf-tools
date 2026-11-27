@@ -53,6 +53,7 @@
 - On MSYS2, =server/autobuild= installs pkgconf.  MSYS2 no longer installs it with the other packages =autobuild= asks for, and building epdfinfo failed with =./configure: line 5227: syntax error near unexpected token `png,'=.
 - After a PDF is saved, Emacs again knows when its file last changed.  If another program, e.g. Nextcloud or LaTeX, writes the file after a save, Emacs warns at the next change to the buffer and asks "has changed since visited or saved.  Save anyway?" before the next save.  The save used to forget the file's modification time, and the next save overwrote the other program's version without asking.
 - Killing an indirect buffer of a PDF (=C-x 4 c=) no longer closes the document it shares with its base buffer.  The base buffer's unsaved annotations used to be lost, and its next save wrote the file without them.
+- When epdfinfo dies without being quit, e.g. after a crash, Emacs warns at once and names each PDF buffer whose unsaved changes, e.g. annotations, died with it.  Those buffers are marked unmodified and reloaded from their files; reloading starts the server again as ~pdf-info-restart-process~ says.  A save used to write the file without the lost annotations and report success.
 
 ** Changes to options and commands
 - ~pdf-view-continuous~ is renamed ~pdf-view-turn-page-at-top-and-bottom~, which says what it does: scrolling past the bottom or the top of a page turns the page.  The old name is an obsolete alias.
