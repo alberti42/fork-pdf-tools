@@ -95,7 +95,7 @@
   "Filename of the epdfinfo executable."
   :type 'file)
 
-(defconst pdf-info-epdfinfo-version "1.2.0"
+(defconst pdf-info-epdfinfo-version "1.2.1"
   "The version of epdfinfo these Lisp files expect.
 
 It is a version in Semantic Versioning 2.0.0, equal to

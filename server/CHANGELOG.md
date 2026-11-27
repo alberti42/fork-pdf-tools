@@ -17,6 +17,17 @@ changes the server.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-11-27
+
+### Fixed
+
+- A color `#rrggbb` is put on the whole 16-bit range: `ff` is `ffff`,
+  not `ff00`.  The color of an annotation was saved one step short, and
+  read back from the file as `#fe` where it was set to `#ff`.  The
+  foreground and background of `:render/foreground` and
+  `:render/background` were one step short too, e.g. `#ffffff` drawn as
+  `#fefefe`.
+
 ## [1.2.0] - 2026-11-27
 
 ### Added
