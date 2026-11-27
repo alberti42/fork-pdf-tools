@@ -257,8 +257,10 @@ os_netbsd() {
     fi
     PKGCMD=pkgin
     PKGARGS=install
-    # pkgsrc's poppler has the glib library; poppler-glib is gone.
-    PACKAGES="autoconf automake poppler png pkgconf"
+    # pkgsrc's poppler has the glib library, poppler-glib is gone, and
+    # poppler-includes has the headers of the core library, which
+    # configure asks for.
+    PACKAGES="autoconf automake poppler poppler-includes png pkgconf"
     return 0
 }
 
