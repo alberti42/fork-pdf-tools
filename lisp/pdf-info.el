@@ -1284,6 +1284,22 @@ the current buffer, keeps it in `pdf-info-document-passwords'."
           (setf (alist-get file pdf-info-document-passwords nil nil #'equal)
                 password))))))
 
+(defun pdf-info--document-buffer (file)
+  "Return the PDF buffer whose document the server has under FILE, or nil.
+The base buffer comes before its indirect buffers.  After a rename, this
+name is not the one of the file the buffer visits, until the server has
+the document under the new name."
+  (let ((buffers (cl-remove-if-not
+                  (lambda (buffer)
+                    (with-current-buffer buffer
+                      (and (derived-mode-p 'pdf-view-mode)
+                           (equal file (ignore-errors
+                                         (pdf-info--normalize-file-or-buffer
+                                          nil))))))
+                  (buffer-list))))
+    (or (cl-find-if-not #'buffer-base-buffer buffers)
+        (car buffers))))
+
 (defun pdf-info-close (&optional file-or-buffer)
   "Close the document FILE-OR-BUFFER.
 
@@ -1294,7 +1310,8 @@ This command is rarely needed, see also `pdf-info-open'."
                   ((not file-or-buffer) (current-buffer))
                   ((bufferp file-or-buffer) file-or-buffer)
                   ((stringp file-or-buffer)
-                   (find-buffer-visiting file-or-buffer)))))
+                   (or (pdf-info--document-buffer file-or-buffer)
+                       (find-buffer-visiting file-or-buffer))))))
     (prog1
         (pdf-info-query 'close pdf)
       (if (buffer-live-p buffer)
@@ -1784,6 +1801,29 @@ function."
    (pdf-info--normalize-file-or-buffer file-or-buffer)
    id))
 
+;; Every change of an annotation goes through `pdf-info-addannot',
+;; `pdf-info-delannot' or `pdf-info-editannot', whoever calls them, and
+;; each of them reports it here.  pdf-annot keeps its table of the
+;; buffer's annotations with that.
+
+(defvar pdf-info-annotation-change-functions nil
+  "Functions called after each change of an annotation in the server.
+
+Each is called with three arguments: OPERATION, one of `add',
+`delete', `edit' and `unknown'; VALUE, the annotation the server
+returned for `add' and `edit', and the id of the deleted annotation
+for `delete'; and FILE-OR-BUFFER, the document, as given to the
+function that made the change.  The operation is `unknown' when the
+request is asynchronous: the function returns before the server
+answers.")
+
+(defun pdf-info--annotation-changed (operation value file-or-buffer)
+  "Run `pdf-info-annotation-change-functions' for OPERATION and VALUE.
+FILE-OR-BUFFER is the document."
+  (run-hook-with-args 'pdf-info-annotation-change-functions
+                      (if pdf-info-asynchronous 'unknown operation)
+                      value file-or-buffer))
+
 (defun pdf-info-addannot (page edges type
                                &optional selection-style file-or-buffer
                                &rest markup-edges)
@@ -1797,17 +1837,20 @@ returns."
   (when (consp file-or-buffer)
     (push file-or-buffer markup-edges)
     (setq file-or-buffer nil))
-  (apply
-   #'pdf-info-query
-   'addannot
-   (pdf-info--normalize-file-or-buffer file-or-buffer)
-   page
-   type
-   (pdf-info--selection-style selection-style)
-   (mapconcat 'number-to-string edges " ")
-   (mapcar (lambda (me)
-             (mapconcat 'number-to-string me " "))
-           markup-edges)))
+  (let ((annotation
+         (apply
+          #'pdf-info-query
+          'addannot
+          (pdf-info--normalize-file-or-buffer file-or-buffer)
+          page
+          type
+          (pdf-info--selection-style selection-style)
+          (mapconcat 'number-to-string edges " ")
+          (mapcar (lambda (me)
+                    (mapconcat 'number-to-string me " "))
+                  markup-edges))))
+    (pdf-info--annotation-changed 'add annotation file-or-buffer)
+    annotation))
 
 (defun pdf-info-delannot (id &optional file-or-buffer)
   "Delete the annotation with ID in FILE-OR-BUFFER.
@@ -1816,10 +1859,11 @@ ID should be a symbol, which was previously returned in a
 `pdf-info-getannots' query.  Signal an error, if annotation ID
 does not exist."
   (pdf-info-assert-writable-annotations)
-  (pdf-info-query
-   'delannot
-   (pdf-info--normalize-file-or-buffer file-or-buffer)
-   id))
+  (prog1 (pdf-info-query
+          'delannot
+          (pdf-info--normalize-file-or-buffer file-or-buffer)
+          id)
+    (pdf-info--annotation-changed 'delete id file-or-buffer)))
 
 (defun pdf-info-mvannot (id edges &optional file-or-buffer)
   "Move/Resize annotation ID to fit EDGES.
@@ -1859,11 +1903,14 @@ The server must support modifying annotations for this to work."
               (t
                (list (car elt) (cdr elt)))))
           modifications)))
-    (apply #'pdf-info-query
-           'editannot
-           (pdf-info--normalize-file-or-buffer file-or-buffer)
-           id
-           (apply #'append edits))))
+    (let ((annotation
+           (apply #'pdf-info-query
+                  'editannot
+                  (pdf-info--normalize-file-or-buffer file-or-buffer)
+                  id
+                  (apply #'append edits))))
+      (pdf-info--annotation-changed 'edit annotation file-or-buffer)
+      annotation)))
 
 (defun pdf-info-save (&optional file-or-buffer)
   "Save FILE-OR-BUFFER.

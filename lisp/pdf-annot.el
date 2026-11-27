@@ -423,6 +423,165 @@ Setting this after the package was loaded has no effect."
     menu))
 
 ;; * ================================================================== *
+;; * The table of the buffer's annotations
+;; * ================================================================== *
+
+;; Emacs keeps the annotations of a buffer's document in a table, so
+;; reading them asks the server nothing after the first time.  Each
+;; annotation has a number, which stays with it while the table lives;
+;; the server's name for it, its id, can change when the server opens the
+;; document again.  The table is read when the annotations are first
+;; asked for, and read again once the server has closed the document or
+;; the server process it was read from is gone, since the server then
+;; names the annotations anew.  A rename keeps the table: the server
+;; renames the open document (see `pdf-info-rename').  Every change goes
+;; through `pdf-info-addannot', `pdf-info-delannot' or
+;; `pdf-info-editannot', whoever calls them, and they report it with
+;; `pdf-info-annotation-change-functions'.  See
+;; dev/DESIGN-annotation-journal.org, of which this is stage 1.
+
+(cl-defstruct (pdf-annot--table
+               (:constructor pdf-annot--table-make (process))
+               (:copier nil))
+  "The annotations of a buffer's document, as the server has them."
+  (process nil :documentation "The server process the table was read from.")
+  (counter 0 :documentation "The last number given to an annotation.")
+  (annotations (make-hash-table)
+               :documentation "Number to annotation, as the server last \
+returned it.")
+  (numbers (make-hash-table :test #'eq)
+           :documentation "Id to number.")
+  (pages (make-hash-table)
+         :documentation "Page to the numbers of its annotations, in the \
+order the server lists them."))
+
+(defvar-local pdf-annot--table nil
+  "The `pdf-annot--table' of the buffer's document, or nil.
+An indirect buffer uses the table of its base buffer.")
+
+(defun pdf-annot--table-buffer-p (buffer)
+  "Return non-nil if the annotations of BUFFER are kept in a table.
+A virtual PDF reads them from the server, which reads its documents."
+  (and (buffer-live-p buffer)
+       (with-current-buffer buffer
+         (and (derived-mode-p 'pdf-view-mode)
+              (not (derived-mode-p 'pdf-virtual-view-mode))))))
+
+(defun pdf-annot--table-insert (table a &optional last)
+  "Give annotation A a number in TABLE, and return it.
+A goes first among the annotations of its page, as the server puts a new
+one, or LAST when the table is read."
+  (let ((number (cl-incf (pdf-annot--table-counter table)))
+        (page (alist-get 'page a)))
+    (puthash number (copy-tree a) (pdf-annot--table-annotations table))
+    (puthash (alist-get 'id a) number (pdf-annot--table-numbers table))
+    (puthash page
+             (let ((numbers (gethash page (pdf-annot--table-pages table))))
+               (if last
+                   (nconc numbers (list number))
+                 (cons number numbers)))
+             (pdf-annot--table-pages table))
+    number))
+
+(defun pdf-annot--table-valid-p (table)
+  "Return non-nil if TABLE still holds the names the server uses.
+The current buffer is the one TABLE belongs to."
+  (and table
+       (eq (pdf-annot--table-process table) (pdf-info-process))
+       (process-live-p (pdf-annot--table-process table))))
+
+(defun pdf-annot--table (buffer)
+  "Return the table of the annotations of BUFFER, reading it if needed."
+  (with-current-buffer (or (buffer-base-buffer buffer) buffer)
+    (unless (pdf-annot--table-valid-p pdf-annot--table)
+      (let ((annotations (let ((pdf-info-asynchronous nil))
+                           (pdf-info-getannots)))
+            (table (pdf-annot--table-make (pdf-info-process))))
+        (dolist (a annotations)
+          (pdf-annot--table-insert table a t))
+        (setq pdf-annot--table table)))
+    pdf-annot--table))
+
+(defun pdf-annot--table-getannots (table pages)
+  "Return the annotations of TABLE on PAGES, in the server's order.
+PAGES is as for `pdf-info-getannots'.  The annotations are copies."
+  (let* ((range (pdf-info-normalize-page-range pages))
+         (first (max 1 (car range)))
+         (last (cdr range))
+         (annotations (pdf-annot--table-annotations table))
+         in-range)
+    (maphash (lambda (page _)
+               (when (and (>= page first)
+                          (or (<= last 0) (<= page last)))
+                 (push page in-range)))
+             (pdf-annot--table-pages table))
+    (cl-loop for page in (sort in-range #'<)
+             nconc (mapcar (lambda (number)
+                             (copy-tree (gethash number annotations)))
+                           (gethash page (pdf-annot--table-pages table))))))
+
+(defun pdf-annot--table-getannot (table id)
+  "Return a copy of the annotation of TABLE named ID, or nil."
+  (let ((number (gethash id (pdf-annot--table-numbers table))))
+    (and number
+         (copy-tree (gethash number (pdf-annot--table-annotations table))))))
+
+(defun pdf-annot--table-document-buffer (file-or-buffer)
+  "Return the buffer whose document FILE-OR-BUFFER is, or nil.
+FILE-OR-BUFFER is as given to the functions of pdf-info."
+  (let ((buffer
+         (cond
+          ((null file-or-buffer) (current-buffer))
+          ((bufferp file-or-buffer) file-or-buffer)
+          ((stringp file-or-buffer)
+           (pdf-info--document-buffer file-or-buffer)))))
+    (and (pdf-annot--table-buffer-p buffer) buffer)))
+
+(defun pdf-annot--table-note-change (operation value file-or-buffer)
+  "Record in the table a change the server made.
+It is on `pdf-info-annotation-change-functions', which see for
+OPERATION, VALUE and FILE-OR-BUFFER.  A change the table cannot place
+drops the table, which is then read again."
+  (let ((buffer (pdf-annot--table-document-buffer file-or-buffer)))
+    (when buffer
+      (with-current-buffer (or (buffer-base-buffer buffer) buffer)
+        (let* ((table pdf-annot--table)
+               (number (and table
+                            (memq operation '(edit delete))
+                            (gethash (if (eq operation 'edit)
+                                         (alist-get 'id value)
+                                       value)
+                                     (pdf-annot--table-numbers table)))))
+          (when table
+            (pcase operation
+              ('add (pdf-annot--table-insert table value))
+              ((guard (null number)) (setq pdf-annot--table nil))
+              ('edit
+               (puthash number (copy-tree value)
+                        (pdf-annot--table-annotations table)))
+              ('delete
+               (let ((page (alist-get
+                            'page (gethash number
+                                           (pdf-annot--table-annotations
+                                            table)))))
+                 (remhash number (pdf-annot--table-annotations table))
+                 (remhash value (pdf-annot--table-numbers table))
+                 (puthash page (delq number
+                                     (gethash page
+                                              (pdf-annot--table-pages table)))
+                          (pdf-annot--table-pages table)))))))))))
+
+(defun pdf-annot--table-forget ()
+  "Drop the table of the current buffer's document.
+It is on `pdf-info-close-document-hook': the server names the
+annotations anew when it opens the document again."
+  (with-current-buffer (or (buffer-base-buffer) (current-buffer))
+    (setq pdf-annot--table nil)))
+
+(add-hook 'pdf-info-annotation-change-functions #'pdf-annot--table-note-change)
+(add-hook 'pdf-info-close-document-hook #'pdf-annot--table-forget)
+
+;; * ================================================================== *
 ;; * Annotation Basics
 ;; * ================================================================== *
 
@@ -452,7 +611,10 @@ current buffer."
     (setq types (list types)))
   (with-current-buffer buffer
     (let (result)
-      (dolist (a (pdf-info-getannots pages))
+      (dolist (a (if (pdf-annot--table-buffer-p buffer)
+                     (pdf-annot--table-getannots (pdf-annot--table buffer)
+                                                 pages)
+                   (pdf-info-getannots pages)))
         (when (or (null types)
                   (memq (pdf-annot-get a 'type) types))
           (push (pdf-annot-create a) result)))
@@ -463,9 +625,12 @@ current buffer."
 
 Optionally take the BUFFER name of the PDF buffer. When none is
 provided, the `current-buffer' is picked up."
-  (pdf-annot-create
-   (pdf-info-getannot id buffer)
-   buffer))
+  (let ((document (get-buffer (or buffer (current-buffer)))))
+    (pdf-annot-create
+     (or (and (pdf-annot--table-buffer-p document)
+              (pdf-annot--table-getannot (pdf-annot--table document) id))
+         (pdf-info-getannot id buffer))
+     buffer)))
 
 (defun pdf-annot-get (a property &optional default)
   "Get annotation A's value of PROPERTY.

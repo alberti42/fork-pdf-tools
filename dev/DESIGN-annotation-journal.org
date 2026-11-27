@@ -69,6 +69,7 @@ A save asks epdfinfo to write the document, as now, and then marks every annotat
 
 - The functions in =lisp/pdf-annot.el= are the public way to change annotations: ~pdf-annot-add-annotation~ (1044), ~pdf-annot-put~ (476), ~pdf-annot-delete~ (589), and ~pdf-annot-getannots~ (439) to read them.  They change the table first and epdfinfo second.
 - ~pdf-info-addannot~ (=lisp/pdf-info.el:1701=), ~pdf-info-delannot~ (1726) and ~pdf-info-editannot~ (1750) are public today and change epdfinfo's document without Emacs recording anything.  They become internal, or their public names go through the table.  Otherwise a package that calls them directly changes the document behind the ground truth.
+  Done in stage 1 (2026-11-27): their public names go through the table.  Each reports its change through ~pdf-info-annotation-change-functions~, and pdf-annot updates the table, so a package that calls them directly changes the table too.
 - A command runs the resync by hand.  The reopen runs the same function.
 
 ** The modified flag
@@ -83,7 +84,7 @@ The buffer is modified exactly when the table has a change not saved.  The annot
 
 * Staging
 
-1. The table, filled at open, with numbers and names.  ~pdf-annot-getannots~ reads from it.  No behaviour changes.
+1. The table, filled at open, with numbers and names.  ~pdf-annot-getannots~ reads from it.  No behaviour changes.  Done 2026-11-27 (branch =feat/annotation-table=).  The table is read when the annotations are first asked for, not when the document opens; it costs 0.005 s for the 181 annotations of a 16-page manuscript.  It is read again after the document is closed, or the server process it was read from is gone: the names can change then.  A rename keeps it, since epdfinfo 1.2.0 renames the open document (=feat/server-rename=); with an older epdfinfo the rename closes the document, and ~pdf-info-close~ runs ~pdf-info-close-document-hook~ in the buffer whose document it closes, found by the name the server has it under.  A test shows one: after the first of two annotations on a page is deleted and the file saved, the second is =annot-1-1= until the server opens the file again, and =annot-1-0= after.
 2. Changes go through the table: the public functions record and send, the low-level ones become internal.  The modified flag follows the table.
 3. The resync on reopen, and the command that runs it.  This removes the loss after an epdfinfo crash, a restart, the idle close and a killed indirect buffer.  Tests: add, edit and delete, kill epdfinfo, save, and count the annotations in the file.
 4. Auto-save: the changes not saved are written to the buffer's auto-save file as Lisp data, and =M-x recover-file= pushes them with the resync.  This removes the loss after an Emacs crash.
