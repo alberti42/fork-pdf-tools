@@ -375,7 +375,7 @@ in the document the server has under this name.")
   "Alist of hotspot functions.")
 
 (defvar-local pdf-view--current-rotation nil
-  "Current rotation of the page.")
+  "Rotation of every page of the document, in degrees clockwise.")
 
 (defvar-local pdf-view-register-alist nil
   "Local, dedicated register for PDF positions.")
@@ -440,17 +440,37 @@ in the document the server has under this name.")
     (define-key map "="               'pdf-view-enlarge)
     (define-key map "-"               'pdf-view-shrink)
     (define-key map "0"               'pdf-view-scale-reset)
-    ;; The image commands of the parent map resize, rotate, flip or
-    ;; crop the image of one page, behind pdf-view's back: that page
-    ;; keeps the change until it is drawn again, and the document does
-    ;; not record it.  On macOS, a touch of the trackpad with Control
-    ;; held sends C-<wheel-up> or C-<wheel-down>.
+    ;; The image commands of the parent map resize, fit, rotate, flip
+    ;; or crop the image of one page, which pdf-view does not know of:
+    ;; that page keeps the change until it is drawn again, and the
+    ;; document does not record it.  Those that pdf-view has a command
+    ;; for run that command, and the others are undefined, as are the
+    ;; commands that animate an image and the hex display.  On macOS,
+    ;; touching the trackpad with Control held sends C-<wheel-up> or
+    ;; C-<wheel-down>.
     (define-key map [remap image-increase-size] 'pdf-view-enlarge)
     (define-key map [remap image-decrease-size] 'pdf-view-shrink)
+    (define-key map [remap image-rotate] 'pdf-view-rotate)
+    (define-key map [remap image-transform-fit-to-window]
+      'pdf-view-fit-page-to-window)
+    (define-key map [remap image-transform-fit-to-height]
+      'pdf-view-fit-height-to-window)
+    (define-key map [remap image-transform-fit-to-width]
+      'pdf-view-fit-width-to-window)
+    (define-key map [remap image-transform-reset-to-initial]
+      'pdf-view-scale-reset)
+    (define-key map [remap image-transform-reset-to-original]
+      'pdf-view-scale-reset)
     (dolist (key '([C-wheel-up] [C-wheel-down] [C-mouse-4] [C-mouse-5]))
       (define-key map key #'ignore))
-    (dolist (command '(image-rotate image-flip-horizontally
-                       image-flip-vertically image-crop image-cut))
+    (dolist (command '(image-flip-horizontally
+                       image-flip-vertically image-crop image-cut
+                       image-transform-set-percent image-transform-set-scale
+                       image-mode-fit-frame image-toggle-hex-display
+                       image-toggle-animation image-next-frame
+                       image-previous-frame image-goto-frame
+                       image-increase-speed image-decrease-speed
+                       image-reset-speed image-reverse-speed))
       (define-key map (vector 'remap command) #'undefined))
     ;; Fit the image to the window
     (define-key map "W"               'pdf-view-fit-width-to-window)
@@ -1097,7 +1117,7 @@ For example, (pdf-view-shrink 1.25) decreases size by 20%."
 ;; * Rotation
 ;; * ================================================================== *
 (defun pdf-view-rotate (angle)
-  "Rotate the current page by ANGLE degrees clockwise.
+  "Rotate every page of the document by ANGLE degrees clockwise.
 When called interactively, angle defaults to 90.  Moreover, if
 called interactively with a prefix argument, then rotate
 anti-clockwise."
