@@ -33,6 +33,7 @@
 (require 'tablist)
 (require 'cl-lib)
 (require 'seq)
+(require 'rmc)    ;; read-multiple-choice
 
 (defvar pdf-history-browsing)
 
@@ -787,20 +788,31 @@ led to it."
 
 The current buffer is TABLE's.  The server starts as
 `pdf-info-restart-process' says, and signals an error if it does not.
-If another program wrote the file since the save, ask whether to push
-the changes onto it; if not, drop them and reload the buffer.  Return
-non-nil if the changes were pushed."
+If another program wrote the file since the save, ask the user: put the
+changes on that version, or drop them to a file and show that version.
+Dropped, the changes are written to an .eld file, which opens, so they
+are not lost: `pdf-annot-apply-unsaved' puts them back.  Return non-nil
+if the changes were pushed."
   (let ((pdf-info-before-annotation-change-functions nil)
         (pdf-info-annotation-change-functions nil)
         (pdf-info-asynchronous nil))
     (pdf-info-process-assert-running)
     (let ((onto-new-file (not (verify-visited-file-modtime))))
       (if (and onto-new-file
-               (not (yes-or-no-p
-                     (format "%s changed on disk since it was saved.  Put \
-your unsaved annotations on that version? "
-                             (buffer-name)))))
+               (eq ?d (car (read-multiple-choice
+                            (format "%s changed on disk since it was saved.  \
+Unsaved annotations: "
+                                    (buffer-name))
+                            `((?p "put on that version"
+                                  "Add the unsaved annotations to the \
+version on disk.")
+                              (?d "drop to a file"
+                                  ,(format "Show the version on disk; the \
+unsaved annotations are written to %s, which opens."
+                                           (file-name-nondirectory
+                                            (pdf-annot--unsaved-file-name)))))))))
           (progn
+            (pdf-annot--table-keep)
             (setq pdf-annot--table nil)
             (revert-buffer t t)
             nil)

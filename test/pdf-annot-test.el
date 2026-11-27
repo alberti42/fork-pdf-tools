@@ -528,8 +528,8 @@ on that version, keeping what the other program did."
       (let ((unsaved (pdf-annot-test-unsaved)))
         (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
         (pdf-annot-test-other-program-writes (buffer-file-name))
-        (cl-letf (((symbol-function 'yes-or-no-p)
-                   (lambda (prompt) (setq asked prompt) t))
+        (cl-letf (((symbol-function 'read-multiple-choice)
+                   (lambda (prompt _choices) (setq asked prompt) '(?p)))
                   ((symbol-function 'ask-user-about-supersession-threat)
                    #'ignore))
           (pdf-annot-test-crash))
@@ -544,13 +544,18 @@ on that version, keeping what the other program did."
                                     (with-current-buffer "*Warnings*"
                                       (buffer-string))))))))
 
-(ert-deftest pdf-annot-resync-declined-on-a-file-changed-on-disk ()
-  "Answering no drops the changes and shows the other program's version."
+(ert-deftest pdf-annot-resync-drops-to-a-file-on-a-file-changed-on-disk ()
+  "Dropping the changes shows the other program's version, and writes the
+changes to an .eld file, which opens.  Applying it puts them back."
   (pdf-annot-test-with-copy
-    (let ((pdf-info-restart-process t))
+    (let ((pdf-info-restart-process t)
+          (eld (concat (buffer-file-name) ".unsaved-annotations.eld"))
+          unsaved)
       (pdf-annot-test-make-changes)
+      (setq unsaved (pdf-annot-test-unsaved))
       (pdf-annot-test-other-program-writes (buffer-file-name))
-      (cl-letf (((symbol-function 'yes-or-no-p) #'ignore)
+      (cl-letf (((symbol-function 'read-multiple-choice)
+                 (lambda (&rest _) '(?d)))
                 ((symbol-function 'ask-user-about-supersession-threat)
                  #'ignore))
         (pdf-annot-test-crash))
@@ -562,7 +567,11 @@ on that version, keeping what the other program did."
                                            (alist-get 'contents a)))
                                    (pdf-info-getannots))
                            (lambda (x y) (string< (format "%S" x)
-                                                  (format "%S" y)))))))))
+                                                  (format "%S" y))))))
+      (should (find-buffer-visiting eld))
+      (kill-buffer (find-buffer-visiting eld))
+      (should-not (pdf-annot-apply-unsaved eld))
+      (should (equal unsaved (pdf-annot-test-unsaved))))))
 
 (ert-deftest pdf-annot-resync-unmatched-annotation-is-a-bug ()
   "An annotation of the file that matches nothing after the reopen,
@@ -609,7 +618,8 @@ added again with the edit, and no bug is reported."
         (delete-file other)
         (set-file-times file (time-add nil 10)))
       (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
-      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
+      (cl-letf (((symbol-function 'read-multiple-choice)
+                 (lambda (&rest _) '(?p)))
                 ((symbol-function 'ask-user-about-supersession-threat)
                  #'ignore))
         (pdf-annot-test-crash))
