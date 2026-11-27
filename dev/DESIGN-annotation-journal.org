@@ -25,7 +25,7 @@ Emacs holds every annotation of the buffer's document and is the ground truth fo
 A buffer-local, private table of the document's annotations:
 
 - Each annotation has a number from a counter of the buffer.  The numbers never leave Emacs.
-- Each number maps to the name epdfinfo has for the annotation now.  epdfinfo names an annotation =annot-PAGE-INDEX= from its position on the page when it reads the page (=server/epdfinfo.c:1581=), so the name of an annotation can change when the document is opened again.
+- Each number maps to the name epdfinfo has for the annotation now.  epdfinfo names an annotation =annot-PAGE-INDEX= from its position on the page when it reads the page (=server/epdfinfo.c:1581=), so the name of an annotation can change when the document is opened again (see "Finding the saved annotations again").
 - Each annotation records whether it changed since the last save: added, edited or deleted.
 
 The table is filled when the document is first read: the annotations already in the file get numbers then.
@@ -45,7 +45,23 @@ The resync pushes only the changes made in Emacs since the last save.  The table
 
 It does not push the annotations that are saved.  The reopened document is read from the file, and the file already holds them.  Deleting the document's annotations and adding all of Emacs's instead would lose what epdfinfo cannot create: it can add text notes and the four markup types (highlight, underline, squiggly, strike-out), and nothing else.  A document also has links (the manuscript of 2026-11-26 has 181), ink, free text and stamps from other programs, and annotations from Acrobat with their replies, dates and appearance; epdfinfo would recreate none of them as they were.
 
-To push an edit or a delete, Emacs names the annotation by the name the table has for it.  That name is right if the file is the one Emacs read: epdfinfo names the annotations of a page by their position when it reads the page, and the same file gives the same positions.  So before the resync Emacs compares the file's modification time with the one it recorded.  If they differ, another program wrote the file, and Emacs stops and asks the user instead of pushing changes that may land on the wrong annotations.
+Before the resync, Emacs compares the file's modification time with the one it recorded.  If they differ, another program wrote the file, and Emacs stops and asks the user instead of pushing changes that may land on the wrong annotations.
+
+** Finding the saved annotations again
+
+After a reopen, the names in the table are no longer reliable, even when the file is the one Emacs saved.  epdfinfo names the annotations of a page by their position when it reads the page, and an annotation added before the last save was named when it was added: the reopened file may list it at another position.  So the resync finds each saved annotation by its content, and takes its new name from the reopened document.  The added ones get their names from the replies to =addannot=.
+
+- The key of an annotation is its page, type, edges and text.  The edges are floating-point numbers and are rounded to a fixed precision first, so an edge read back as 0.100000001 matches 0.1.
+- The keys go in a hash table with the test ~equal~, which hashes a list of numbers and strings itself; no separate hash function is needed.  One pass over the reopened document's annotations fills it.
+- Two identical annotations share a key.  The table holds a list per key, and they are paired in page order; since they are identical, swapping them changes nothing.
+
+** Stable names, later
+
+PDF has a field for a stable name: =/NM=, "a text string uniquely identifying it among all annotations on its page" (PDF 1.7, section 12.5.2).  With an =/NM= on every annotation Emacs changes, the resync would find them by name instead of by content.
+
+poppler-glib, which epdfinfo uses, can read it (~poppler_annot_get_name~) but cannot set it, as of poppler 26.11.0, and poppler writes none of its own: a highlight and a text note added through epdfinfo and saved have no =/NM=.  poppler's C++ core has ~Annot::setName~ (=Annot.h:748=), but calling it means compiling a C++ part into epdfinfo against poppler's private headers, which not every distribution ships and which change between poppler versions.
+
+The plan: match by content now, and send poppler a patch that adds ~poppler_annot_set_name~ to poppler-glib.  epdfinfo uses it when poppler is new enough, and Emacs falls back to matching by content otherwise.
 
 A save asks epdfinfo to write the document, as now, and then marks every annotation in the table as saved.
 
