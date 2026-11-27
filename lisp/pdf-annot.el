@@ -33,6 +33,7 @@
 (require 'tablist)
 (require 'cl-lib)
 (require 'seq)
+(require 'rmc)    ;; read-multiple-choice
 
 (defvar pdf-history-browsing)
 
@@ -436,11 +437,11 @@ Setting this after the package was loaded has no effect."
 ;; names the annotations anew.  A rename keeps the table: the server
 ;; renames the open document (see `pdf-info-rename').
 ;;
-;; The table also keeps each annotation of the file as the file has it.
-;; From that follow the changes not saved yet: an annotation the file
-;; does not have was added, one that differs from the file's was
-;; edited, and the file's annotations deleted since the save are kept
-;; aside.  The buffer is modified exactly when there are such changes.
+;; The table also keeps the version on file of each annotation the
+;; file has.  From that follow the changes not saved yet: an annotation
+;; with no version on file was added, one that differs from its version
+;; on file was edited, and the version on file of each annotation
+;; deleted since the save is kept aside.  The buffer is modified exactly when there are such changes.
 ;; Stage 2 of the design.  Every change goes
 ;; through `pdf-info-addannot', `pdf-info-delannot' or
 ;; `pdf-info-editannot', whoever calls them, and they report it with
@@ -456,10 +457,10 @@ PROCESS is the server process the table was read from.  COUNTER is the
 last number given to an annotation.  ANNOTATIONS maps a number to the
 annotation as the server last returned it, NUMBERS an id to its number,
 and PAGES a page to the numbers of its annotations, in the order the
-server lists them.  SAVED maps a number to the annotation as the file
-has it, for the annotations the file has, and DELETED lists the
+server lists them.  SAVED maps a number to the version on file of the
+annotation, for the annotations the file has, and DELETED lists the
 annotations of the file deleted since the last save, as (NUMBER .
-ANNOTATION), ANNOTATION as the file has it.  COMPLETE is non-nil if the
+ANNOTATION), ANNOTATION its version on file.  COMPLETE is non-nil if the
 table knows every change not saved: it was read while the buffer had
 none, or the buffer was saved since."
   (process nil)
@@ -507,8 +508,14 @@ The current buffer is the one TABLE belongs to."
        (process-live-p (pdf-annot--table-process table))))
 
 (defun pdf-annot--table (buffer)
-  "Return the table of the annotations of BUFFER, reading it if needed."
+  "Return the table of the annotations of BUFFER, reading it if needed.
+A table whose server process is gone, and that has changes not saved,
+pushes them to the running server first: see `pdf-annot--table-resync'."
   (with-current-buffer (or (buffer-base-buffer buffer) buffer)
+    (when (and pdf-annot--table
+               (not (pdf-annot--table-valid-p pdf-annot--table))
+               (pdf-annot--table-pending-p pdf-annot--table))
+      (pdf-annot--table-resync pdf-annot--table))
     (unless (pdf-annot--table-valid-p pdf-annot--table)
       (let ((annotations (let ((pdf-info-asynchronous nil))
                            (pdf-info-getannots)))
@@ -526,7 +533,7 @@ The current buffer is the one TABLE belongs to."
   "Return the changes of TABLE not saved yet.
 Each is a list (STATUS NUMBER ANNOTATION).  STATUS is `added' or
 `edited', and ANNOTATION as the server has it, or `deleted', and
-ANNOTATION as the file has it, ANNOTATION a copy.  The added and edited
+ANNOTATION its version on file, ANNOTATION a copy.  The added and edited
 ones come in page order, then the deleted ones."
   (let ((saved (pdf-annot--table-saved table))
         (annotations (pdf-annot--table-annotations table))
@@ -602,6 +609,395 @@ FILE-OR-BUFFER is as given to the functions of pdf-info."
           ((stringp file-or-buffer)
            (pdf-info--document-buffer file-or-buffer)))))
     (and (pdf-annot--table-buffer-p buffer) buffer)))
+
+;; * The resync
+
+;; When the server that had the document dies, the changes not saved
+;; die with it, but the table keeps them.  Once a server runs again, it
+;; reads the document from the file, names the annotations anew, and the
+;; table pushes its changes back.  It finds each annotation of the file
+;; by its content, since the names changed.  Stage 3 of the design.
+
+(defun pdf-annot--table-pending-p (table)
+  "Return non-nil if TABLE has changes not saved it can push again.
+A table that does not know every such change cannot."
+  (and (pdf-annot--table-complete table)
+       (pdf-annot--table-unsaved table)
+       t))
+
+(defun pdf-annot--table-key (a)
+  "Return the key that finds annotation A again after a reopen.
+Page, type, edges, markup edges, text and color.  The edges are rounded
+to 4 decimals."
+  (cl-flet ((round-edges (edges)
+              (mapcar (lambda (x) (round (* x 10000))) edges)))
+    (list (alist-get 'page a)
+          (alist-get 'type a)
+          (round-edges (alist-get 'edges a))
+          (mapcar #'round-edges (alist-get 'markup-edges a))
+          (alist-get 'contents a)
+          (alist-get 'color a))))
+
+(defconst pdf-annot--table-pushed-properties
+  '(edges color flags contents label opacity popup-is-open icon is-open)
+  "The properties of an annotation the resync sets, where they differ.")
+
+(defun pdf-annot--table-push-properties (a id)
+  "Give the server's annotation ID the properties of A, and return it.
+Only the properties that differ, that the server can set, and, for a
+markup annotation, not its edges, which follow its markup edges."
+  (let* ((server (pdf-info-getannot id))
+         (edits (cl-loop for property in pdf-annot--table-pushed-properties
+                         when (and (pdf-annot-property-modifiable-p a property)
+                                   (not (and (eq property 'edges)
+                                             (pdf-annot-markup-annotation-p a)))
+                                   (not (equal (alist-get property a)
+                                               (alist-get property server))))
+                         collect (cons property (alist-get property a)))))
+    (if edits
+        (pdf-info-editannot id edits)
+      server)))
+
+(defun pdf-annot--table-push-add (a)
+  "Add annotation A to the server's document, and return it as added."
+  (let* ((markup-edges (alist-get 'markup-edges a))
+         (new (apply #'pdf-info-addannot
+                     (alist-get 'page a)
+                     (if markup-edges
+                         (apply #'pdf-util-edges-union markup-edges)
+                       (alist-get 'edges a))
+                     (alist-get 'type a)
+                     nil nil
+                     markup-edges)))
+    (pdf-annot--table-push-properties a (alist-get 'id new))))
+
+(defun pdf-annot--table-numbers-in-order (table)
+  "Return the numbers of TABLE's annotations, in page order."
+  (let (pages)
+    (maphash (lambda (page _) (push page pages)) (pdf-annot--table-pages table))
+    (cl-loop for page in (sort pages #'<)
+             append (gethash page (pdf-annot--table-pages table)))))
+
+(defun pdf-annot--table-index (annotations)
+  "Return ANNOTATIONS in a hash table by `pdf-annot--table-key'.
+Each key holds a list of the annotations alike, in the order given."
+  (let ((index (make-hash-table :test #'equal)))
+    (dolist (a (reverse annotations))
+      (push a (gethash (pdf-annot--table-key a) index)))
+    index))
+
+(defun pdf-annot--table-take (index a)
+  "Return the first annotation of INDEX alike A, and remove it, or nil."
+  (let* ((key (pdf-annot--table-key a))
+         (found (gethash key index)))
+    (when found
+      (puthash key (cdr found) index)
+      (car found))))
+
+(defun pdf-annot--table-replay (table onto-new-file)
+  "Push TABLE's changes not saved to the document the server opened anew.
+
+Each annotation of the file is found by `pdf-annot--table-key'; two
+alike are paired in page order.  The deleted ones are deleted, the
+edited ones edited, and the added ones added; then TABLE takes the
+server's names and order.  ONTO-NEW-FILE non-nil says the file changed
+on disk since the save: an unchanged annotation another program removed
+is dropped.  Otherwise an annotation of the file that matches nothing is
+a bug: it is added again, and Emacs warns."
+  (let ((index (pdf-annot--table-index (pdf-info-getannots)))
+        (annotations (pdf-annot--table-annotations table))
+        (saved (pdf-annot--table-saved table))
+        unmatched)
+    (cl-flet ((match (on-file) (pdf-annot--table-take index on-file))
+              (with-id (a id)
+                (let ((a (copy-tree a)))
+                  (setf (alist-get 'id a) id)
+                  a)))
+      ;; A deleted annotation stays a change not saved: the file still has
+      ;; it.  One that matches nothing the file has no longer.
+      (setf (pdf-annot--table-deleted table)
+            (cl-remove-if-not
+             (lambda (deleted)
+               (let ((found (match (cdr deleted))))
+                 (when found
+                   (pdf-info-delannot (alist-get 'id found))
+                   t)))
+             (reverse (pdf-annot--table-deleted table))))
+      (setf (pdf-annot--table-deleted table)
+            (nreverse (pdf-annot--table-deleted table)))
+      (dolist (number (pdf-annot--table-numbers-in-order table))
+        (let* ((current (gethash number annotations))
+               (file (gethash number saved))
+               (found (and file (match file))))
+          (cond
+           ((and found (equal current file))
+            (puthash number (with-id current (alist-get 'id found))
+                     annotations))
+           (found
+            (puthash number (pdf-annot--table-push-properties
+                             current (alist-get 'id found))
+                     annotations))
+           ((and file onto-new-file (equal current file))
+            (remhash number annotations)
+            (remhash number saved))
+           (t
+            ;; Added, or an annotation of the file that matches nothing:
+            ;; one another program removed, or a bug.
+            (when file
+              (unless onto-new-file
+                (push current unmatched))
+              (remhash number saved))
+            (puthash number (pdf-annot--table-push-add current)
+                     annotations))))))
+    ;; The annotations of the file the table did not know.
+    (let (unknown)
+      (maphash (lambda (_ found) (setq unknown (append found unknown))) index)
+      (dolist (a unknown)
+        (let ((number (cl-incf (pdf-annot--table-counter table))))
+          (puthash number a annotations)
+          (puthash number (copy-tree a) saved)))
+      (when (and unknown (not onto-new-file))
+        (setq unmatched (append unknown unmatched))))
+    ;; The server's names and order.
+    (let ((by-id (make-hash-table :test #'eq))
+          (numbers (pdf-annot--table-numbers table))
+          (pages (pdf-annot--table-pages table)))
+      (maphash (lambda (number a) (puthash (alist-get 'id a) number by-id))
+               annotations)
+      (clrhash numbers)
+      (clrhash pages)
+      (dolist (a (pdf-info-getannots))
+        (let ((number (gethash (alist-get 'id a) by-id))
+              (page (alist-get 'page a)))
+          (puthash (alist-get 'id a) number numbers)
+          (puthash page (nconc (gethash page pages) (list number)) pages))))
+    (setf (pdf-annot--table-process table) (pdf-info-process))
+    (when unmatched
+      (display-warning
+       'pdf-tools
+       (format "After epdfinfo opened %s again, %d of the annotations \
+Emacs keeps for it matched none in the file, and were added again.  \
+This is a bug in pdf-tools; please report it at \
+https://github.com/alberti42/fork-pdf-tools/issues, with the steps that \
+led to it."
+               (buffer-name) (length unmatched))
+       :error))))
+
+(defun pdf-annot--table-resync (table)
+  "Push TABLE's changes not saved to the document the server opened anew.
+
+The current buffer is TABLE's.  The server starts as
+`pdf-info-restart-process' says, and signals an error if it does not.
+If another program wrote the file since the save, ask the user: put the
+changes on that version, or drop them to a file and show that version.
+Dropped, the changes are written to an .eld file, which opens, so they
+are not lost: `pdf-annot-apply-unsaved' puts them back.  Return non-nil
+if the changes were pushed."
+  (let ((pdf-info-before-annotation-change-functions nil)
+        (pdf-info-annotation-change-functions nil)
+        (pdf-info-asynchronous nil))
+    (pdf-info-process-assert-running)
+    (let ((onto-new-file (not (verify-visited-file-modtime))))
+      (if (and onto-new-file
+               (eq ?d (car (read-multiple-choice
+                            (format "%s changed on disk since it was saved.  \
+Unsaved annotations: "
+                                    (buffer-name))
+                            `((?p "put on that version"
+                                  "Add the unsaved annotations to the \
+version on disk.")
+                              (?d "drop to a file"
+                                  ,(format "Show the version on disk; the \
+unsaved annotations are written to %s, which opens."
+                                           (file-name-nondirectory
+                                            (pdf-annot--unsaved-file-name)))))))))
+          (progn
+            (pdf-annot--table-keep)
+            (setq pdf-annot--table nil)
+            (revert-buffer t t)
+            nil)
+        (pdf-annot--table-replay table onto-new-file)
+        (when onto-new-file
+          (set-visited-file-modtime))
+        (pdf-annot--table-update-modified table)
+        (pdf-view-redisplay t)
+        t))))
+
+(defun pdf-annot--table-restore ()
+  "Push the changes not saved of the current buffer to the server.
+It is on `pdf-info-restore-document-functions'.  Return non-nil if the
+table had such changes: they are pushed, or the user chose to drop
+them."
+  (let ((table (with-current-buffer (or (buffer-base-buffer) (current-buffer))
+                 pdf-annot--table)))
+    (when (and table (pdf-annot--table-pending-p table))
+      (pdf-annot--table-resync table)
+      t)))
+
+(defun pdf-annot--table-unrestored-p ()
+  "Return non-nil if the current buffer has changes no server holds.
+It is on `pdf-info-unrestored-document-functions'."
+  (let ((table (with-current-buffer (or (buffer-base-buffer) (current-buffer))
+                 pdf-annot--table)))
+    (and table
+         (not (pdf-annot--table-valid-p table))
+         (pdf-annot--table-pending-p table))))
+
+;; * The unsaved changes in a file
+
+;; When the server dies and is not started again, the unsaved changes
+;; of a buffer are written to an .eld file next to the PDF, and shown:
+;; the user sees that the annotations are there.
+;; `pdf-annot-apply-unsaved' puts them back in a buffer.
+
+(defconst pdf-annot-unsaved-format 1
+  "The version of the format of the files `pdf-annot-write-unsaved' writes.")
+
+(defun pdf-annot--table-changes (table)
+  "Return the changes of TABLE not saved, for a file.
+Each is (added CURRENT), (edited ON-FILE CURRENT) or (deleted ON-FILE),
+ON-FILE the version on file of the annotation and CURRENT its version
+with the change, both without the id, which is the server's.  In page
+order, the deleted ones last."
+  (cl-flet ((strip (a) (assq-delete-all 'id (copy-tree a))))
+    (let ((saved (pdf-annot--table-saved table))
+          (annotations (pdf-annot--table-annotations table)))
+      (nconc
+       (cl-loop for number in (pdf-annot--table-numbers-in-order table)
+                for current = (gethash number annotations)
+                for on-file = (gethash number saved)
+                if (null on-file) collect (list 'added (strip current))
+                else if (not (equal current on-file))
+                collect (list 'edited (strip on-file) (strip current)))
+       (mapcar (lambda (deleted) (list 'deleted (strip (cdr deleted))))
+               (reverse (pdf-annot--table-deleted table)))))))
+
+(defun pdf-annot-write-unsaved (file &optional buffer)
+  "Write the unsaved annotation changes of BUFFER to FILE, and return FILE.
+
+BUFFER defaults to the current buffer.  FILE holds Lisp data that
+`pdf-annot-apply-unsaved' reads.  This needs no server: the changes
+come from the table Emacs keeps of the buffer's annotations."
+  (interactive
+   (list (read-file-name "Write unsaved annotations to: " nil nil nil
+                         (pdf-annot--unsaved-file-name))))
+  (let* ((buffer (or buffer (current-buffer)))
+         (base (or (buffer-base-buffer buffer) buffer))
+         (table (buffer-local-value 'pdf-annot--table base))
+         (pdf (buffer-file-name base)))
+    (unless (and table (pdf-annot--table-unsaved table))
+      (user-error "%s has no unsaved annotations" (buffer-name buffer)))
+    (with-temp-file file
+      (insert (format ";; -*- mode: lisp-data -*-
+;; The unsaved annotations of %s,
+;; written by pdf-tools on %s.
+;;
+;; It holds only the changes not saved; the annotations saved in the
+;; PDF are not in it.  To put the changes back, visit the PDF and run
+;; M-x pdf-annot-apply-unsaved.
+;; Each change is (added CURRENT), (edited ON-FILE CURRENT) or
+;; (deleted ON-FILE): ON-FILE is the version on file of the annotation,
+;; CURRENT its version with the change.
+
+"
+                      pdf (format-time-string "%F %T")))
+      ;; One key per line and one change after the other, so that the
+      ;; changes start near the left margin.
+      (let ((print-length nil)
+            (print-level nil))
+        (insert (format "(:pdf-tools-unsaved-annotations %d\n :file %S\n :changes\n ("
+                        pdf-annot-unsaved-format pdf))
+        (let ((first t))
+          (dolist (change (pdf-annot--table-changes table))
+            (unless first (insert "\n  "))
+            (setq first nil)
+            (insert (replace-regexp-in-string
+                     "\n" "\n  "
+                     (replace-regexp-in-string
+                      "\n+\\'" "" (pp-to-string change))))))
+        (insert "))\n")))
+    file))
+
+(defun pdf-annot--unsaved-file-name ()
+  "Return a new file name for the unsaved changes of the current buffer.
+Next to its file, or in `temporary-file-directory' if that directory is
+not writable.  An existing file is never overwritten."
+  (let* ((pdf (buffer-file-name (or (buffer-base-buffer) (current-buffer))))
+         (dir (if (file-writable-p (file-name-directory pdf))
+                  (file-name-directory pdf)
+                temporary-file-directory))
+         (base (expand-file-name (concat (file-name-nondirectory pdf)
+                                         ".unsaved-annotations")
+                                 dir))
+         (file (concat base ".eld"))
+         (n 1))
+    (while (file-exists-p file)
+      (setq file (format "%s-%d.eld" base n)
+            n (1+ n)))
+    file))
+
+(defun pdf-annot-apply-unsaved (file &optional buffer)
+  "Apply the annotation changes in FILE to the document of BUFFER.
+
+FILE is written by `pdf-annot-write-unsaved'.  BUFFER defaults to the
+current buffer.  Each annotation to edit or delete is found by its
+version on file, as the resync finds it.  The changes become unsaved
+changes of BUFFER.  Return the changes that found no annotation."
+  (interactive
+   (list (read-file-name "Apply unsaved annotations from: " nil nil t
+                         (let ((pdf (buffer-file-name)))
+                           (and pdf (concat pdf ".unsaved-annotations.eld"))))))
+  (let* ((buffer (or buffer (current-buffer)))
+         (data (with-temp-buffer
+                 (insert-file-contents file)
+                 (read (current-buffer))))
+         (version (plist-get data :pdf-tools-unsaved-annotations))
+         unplaced)
+    (unless (eq (car data) :pdf-tools-unsaved-annotations)
+      (user-error "%s holds no unsaved annotations of pdf-tools" file))
+    (unless (and (integerp version) (<= version pdf-annot-unsaved-format))
+      (user-error "%s is of format %s; this pdf-tools reads up to %d"
+                  file version pdf-annot-unsaved-format))
+    (with-current-buffer buffer
+      (pdf-util-assert-pdf-buffer)
+      (let ((from (plist-get data :file)))
+        (unless (or (equal from (buffer-file-name
+                                 (or (buffer-base-buffer) (current-buffer))))
+                    (y-or-n-p (format "These annotations are of %s; apply \
+them to %s? "
+                                      from (buffer-name))))
+          (user-error "Not applied")))
+      (pdf-annot--table (current-buffer))
+      (let ((index (pdf-annot--table-index (pdf-info-getannots))))
+        (dolist (change (plist-get data :changes))
+          (pcase change
+            (`(added ,current)
+             (pdf-annot--table-push-add current))
+            (`(edited ,on-file ,current)
+             (let ((found (pdf-annot--table-take index on-file)))
+               (if found
+                   (pdf-annot--table-push-properties
+                    current (alist-get 'id found))
+                 (push change unplaced))))
+            (`(deleted ,on-file)
+             (let ((found (pdf-annot--table-take index on-file)))
+               (if found
+                   (pdf-info-delannot (alist-get 'id found))
+                 (push change unplaced)))))))
+      (pdf-view-redisplay t)
+      (if unplaced
+          (message "%d of the changes found no annotation to change"
+                   (length unplaced))
+        (message "Applied the changes of %s" (file-name-nondirectory file))))
+    (nreverse unplaced)))
+
+(defun pdf-annot--table-keep ()
+  "Write the unsaved changes of the current buffer to a file, show it,
+and return its name.  It is on `pdf-info-keep-unrestored-functions'."
+  (let ((file (pdf-annot--unsaved-file-name)))
+    (pdf-annot-write-unsaved file)
+    (display-buffer (find-file-noselect file))
+    file))
 
 (defun pdf-annot--table-prepare (file-or-buffer)
   "Read the table of FILE-OR-BUFFER, if it is not read yet.
@@ -687,6 +1083,10 @@ annotations anew when it opens the document again."
           #'pdf-annot--table-prepare)
 (add-hook 'pdf-info-annotation-change-functions #'pdf-annot--table-note-change)
 (add-hook 'after-save-hook #'pdf-annot--table-mark-saved)
+(add-hook 'pdf-info-restore-document-functions #'pdf-annot--table-restore)
+(add-hook 'pdf-info-unrestored-document-functions
+          #'pdf-annot--table-unrestored-p)
+(add-hook 'pdf-info-keep-unrestored-functions #'pdf-annot--table-keep)
 (add-hook 'pdf-info-close-document-hook #'pdf-annot--table-forget)
 
 ;; * ================================================================== *
