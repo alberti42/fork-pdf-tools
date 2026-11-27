@@ -431,19 +431,20 @@ Setting this after the package was loaded has no effect."
 ;; annotation has a number, which stays with it while the table lives;
 ;; the server's name for it, its id, can change when the server opens the
 ;; document again.  The table is read when the annotations are first
-;; asked for, and read again once the server has closed the document,
-;; since the server then names the annotations anew.  Every change goes
+;; asked for, and read again once the server has closed the document or
+;; the server process it was read from is gone, since the server then
+;; names the annotations anew.  A rename keeps the table: the server
+;; renames the open document (see `pdf-info-rename').  Every change goes
 ;; through `pdf-info-addannot', `pdf-info-delannot' or
 ;; `pdf-info-editannot', whoever calls them, and they report it with
 ;; `pdf-info-annotation-change-functions'.  See
 ;; dev/DESIGN-annotation-journal.org, of which this is stage 1.
 
 (cl-defstruct (pdf-annot--table
-               (:constructor pdf-annot--table-make (process document))
+               (:constructor pdf-annot--table-make (process))
                (:copier nil))
   "The annotations of a buffer's document, as the server has them."
   (process nil :documentation "The server process the table was read from.")
-  (document nil :documentation "The name of the document in the server.")
   (counter 0 :documentation "The last number given to an annotation.")
   (annotations (make-hash-table)
                :documentation "Number to annotation, as the server last \
@@ -487,9 +488,7 @@ one, or LAST when the table is read."
 The current buffer is the one TABLE belongs to."
   (and table
        (eq (pdf-annot--table-process table) (pdf-info-process))
-       (process-live-p (pdf-annot--table-process table))
-       (equal (pdf-annot--table-document table)
-              (pdf-info--normalize-file-or-buffer nil))))
+       (process-live-p (pdf-annot--table-process table))))
 
 (defun pdf-annot--table (buffer)
   "Return the table of the annotations of BUFFER, reading it if needed."
@@ -497,9 +496,7 @@ The current buffer is the one TABLE belongs to."
     (unless (pdf-annot--table-valid-p pdf-annot--table)
       (let ((annotations (let ((pdf-info-asynchronous nil))
                            (pdf-info-getannots)))
-            (table (pdf-annot--table-make
-                    (pdf-info-process)
-                    (pdf-info--normalize-file-or-buffer nil))))
+            (table (pdf-annot--table-make (pdf-info-process))))
         (dolist (a annotations)
           (pdf-annot--table-insert table a t))
         (setq pdf-annot--table table)))
@@ -537,14 +534,7 @@ FILE-OR-BUFFER is as given to the functions of pdf-info."
           ((null file-or-buffer) (current-buffer))
           ((bufferp file-or-buffer) file-or-buffer)
           ((stringp file-or-buffer)
-           (cl-find-if (lambda (buffer)
-                         (and (pdf-annot--table-buffer-p buffer)
-                              (equal file-or-buffer
-                                     (with-current-buffer buffer
-                                       (ignore-errors
-                                         (pdf-info--normalize-file-or-buffer
-                                          nil))))))
-                       (buffer-list))))))
+           (pdf-info--document-buffer file-or-buffer)))))
     (and (pdf-annot--table-buffer-p buffer) buffer)))
 
 (defun pdf-annot--table-note-change (operation value file-or-buffer)

@@ -97,20 +97,18 @@ document."
           (set-buffer-modified-p nil))
         (kill-buffer indirect)))))
 
-(ert-deftest pdf-annot-table-is-read-again-after-a-rename ()
-  "After a rename, the server opens the document under its new name and
-names its annotations anew, so the table is read again.
-
-The document under the old name is closed while the buffer already
-visits the new one, so `pdf-info-close-document-hook' does not run in
-the buffer."
+(defun pdf-annot-test-rename (supported)
+  "Rename a PDF whose annotation names change when it is reopened.
+SUPPORTED says whether the server can rename an open document.  Return
+non-nil if the table was read again."
   (require 'dired-aux)
   (let* ((dir (make-temp-file "pdf-annot-test-" t))
          (old (expand-file-name "a.pdf" dir))
          (new (expand-file-name "b.pdf" dir))
-         buffer)
+         buffer read)
     (unwind-protect
-        (progn
+        (cl-letf (((symbol-function 'pdf-info-rename-supported-p)
+                   (lambda () supported)))
           (pdf-info-quit nil t)
           (pdf-info-process-assert-running t)
           (copy-file (expand-file-name "test.pdf") old)
@@ -129,11 +127,31 @@ the buffer."
             (pdf-annot-getannots)
             (dired-rename-file old new nil)
             (should (equal new (buffer-file-name)))
+            (let ((orig (symbol-function 'pdf-info-getannots)))
+              (cl-letf (((symbol-function 'pdf-info-getannots)
+                         (lambda (&rest args)
+                           (setq read t)
+                           (apply orig args))))
+                (pdf-annot-getannots)))
             (should (equal (pdf-annot-test-from-server)
-                           (pdf-annot-test-from-table)))))
+                           (pdf-annot-test-from-table)))
+            read))
       (when (buffer-live-p buffer)
         (with-current-buffer buffer
           (set-buffer-modified-p nil)
           (let (kill-buffer-hook) (kill-buffer))))
       (pdf-info-quit nil t)
       (delete-directory dir t))))
+
+(ert-deftest pdf-annot-table-is-kept-after-a-rename ()
+  "The server renames the open document, which keeps the names, and the
+table with them."
+  (should-not (pdf-annot-test-rename t)))
+
+(ert-deftest pdf-annot-table-is-read-again-after-a-rename-by-reopening ()
+  "A server without the rename command closes the document and opens the
+new file, which names the annotations anew, so the table is read again.
+
+The document is closed under the old name while the buffer already
+visits the new one."
+  (should (pdf-annot-test-rename nil)))

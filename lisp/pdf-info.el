@@ -1284,6 +1284,22 @@ the current buffer, keeps it in `pdf-info-document-passwords'."
           (setf (alist-get file pdf-info-document-passwords nil nil #'equal)
                 password))))))
 
+(defun pdf-info--document-buffer (file)
+  "Return the PDF buffer whose document the server has under FILE, or nil.
+The base buffer comes before its indirect buffers.  After a rename, this
+name is not the one of the file the buffer visits, until the server has
+the document under the new name."
+  (let ((buffers (cl-remove-if-not
+                  (lambda (buffer)
+                    (with-current-buffer buffer
+                      (and (derived-mode-p 'pdf-view-mode)
+                           (equal file (ignore-errors
+                                         (pdf-info--normalize-file-or-buffer
+                                          nil))))))
+                  (buffer-list))))
+    (or (cl-find-if-not #'buffer-base-buffer buffers)
+        (car buffers))))
+
 (defun pdf-info-close (&optional file-or-buffer)
   "Close the document FILE-OR-BUFFER.
 
@@ -1294,7 +1310,8 @@ This command is rarely needed, see also `pdf-info-open'."
                   ((not file-or-buffer) (current-buffer))
                   ((bufferp file-or-buffer) file-or-buffer)
                   ((stringp file-or-buffer)
-                   (find-buffer-visiting file-or-buffer)))))
+                   (or (pdf-info--document-buffer file-or-buffer)
+                       (find-buffer-visiting file-or-buffer))))))
     (prog1
         (pdf-info-query 'close pdf)
       (if (buffer-live-p buffer)
