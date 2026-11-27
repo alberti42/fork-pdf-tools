@@ -1,0 +1,42 @@
+#!/bin/sh
+# Check that a freshly built epdfinfo runs: it reports its version, opens
+# a PDF, counts its pages, renders a page, adds an annotation and saves
+# the document.  Run from the server directory:
+#
+#   test/smoke-test [EPDFINFO [PDF]]
+#
+# EPDFINFO defaults to ./epdfinfo, PDF to ../test/test.pdf.  Exit with 0
+# if every request, the final quit included, is answered with OK.
+
+epdfinfo=${1:-./epdfinfo}
+pdf=${2:-../test/test.pdf}
+
+[ -x "$epdfinfo" ] || [ -x "$epdfinfo.exe" ] || {
+    echo "smoke-test: no program $epdfinfo"
+    exit 1
+}
+
+"$epdfinfo" --version || exit 1
+
+# The server reads a copy, so the test PDF stays as it is.
+copy=$(mktemp "${TMPDIR:-/tmp}/epdfinfo-smoke.XXXXXX") || exit 1
+trap 'rm -f "$copy"' EXIT
+cp "$pdf" "$copy" || exit 1
+
+output=$(printf '%s\n' \
+    "open:$copy:" \
+    "number-of-pages:$copy" \
+    "renderpage:$copy:1:200" \
+    "addannot:$copy:1:highlight:0:0.1 0.1 0.5 0.15:0.1 0.1 0.5 0.15" \
+    "save:$copy" \
+    "quit" | "$epdfinfo")
+status=$?
+printf '%s\n' "$output"
+
+oks=$(printf '%s\n' "$output" | grep -c '^OK$')
+if [ $status -ne 0 ] || [ "$oks" -ne 6 ] \
+       || printf '%s\n' "$output" | grep -q '^ERR'; then
+    echo "smoke-test: FAILED ($oks of 6 requests answered OK)"
+    exit 1
+fi
+echo "smoke-test: passed"
