@@ -797,3 +797,19 @@ To have backups of PDFs while ~make-backup-files~ is nil:
 #+begin_src elisp
   (add-hook 'pdf-view-mode-hook (lambda () (setq-local make-backup-files t)))
 #+end_src
+
+** Are unsaved annotations auto-saved?
+:PROPERTIES:
+:ID:       5F3921C6-2593-4848-B0A5-F4295CC4B265
+:END:
+Yes, if ~auto-save-default~ is non-nil, which is its default. After each change of an annotation, the unsaved changes are written to the auto-save file =#FILE.pdf.annotations.eld#=, where Emacs puts its other auto-save files. A save or a revert deletes it. If Emacs crashed, visiting the PDF warns, and =M-x pdf-annot-recover-unsaved= puts the changes back.
+
+To have no auto-save of annotations while keeping it for other files:
+#+begin_src elisp
+  (add-hook 'pdf-view-mode-hook (lambda () (setq-local auto-save-default nil)))
+#+end_src
+
+To have auto-save of annotations while ~auto-save-default~ is nil:
+#+begin_src elisp
+  (add-hook 'pdf-view-mode-hook (lambda () (setq-local auto-save-default t)))
+#+end_src

@@ -665,6 +665,22 @@ a save deletes it, and so does undoing the only change."
       (pdf-annot-test-add 1 0.1)
       (should-not (file-exists-p (pdf-annot-test-auto-save-file))))))
 
+(ert-deftest pdf-annot-auto-save-follows-a-buffer-local-value ()
+  "A buffer-local `auto-save-default', as the README sets it from
+`pdf-view-mode-hook', applies to the PDF buffer only."
+  (pdf-annot-test-with-copy
+    (let ((auto-save-default t))
+      (setq-local auto-save-default nil)
+      (pdf-annot-test-add 1 0.1)
+      (should-not (file-exists-p (pdf-annot-test-auto-save-file)))
+      (kill-local-variable 'auto-save-default)))
+  (pdf-annot-test-with-copy
+    (let ((auto-save-default nil))
+      (setq-local auto-save-default t)
+      (pdf-annot-test-add 1 0.1)
+      (should (file-exists-p (pdf-annot-test-auto-save-file)))
+      (kill-local-variable 'auto-save-default))))
+
 (ert-deftest pdf-annot-auto-save-deleted-on-revert-kept-on-kill ()
   "A revert drops the changes and deletes the file.  A kill keeps it,
 unless `kill-buffer-delete-auto-save-files' says otherwise."
