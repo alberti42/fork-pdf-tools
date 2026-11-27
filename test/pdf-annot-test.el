@@ -633,6 +633,10 @@ added again with the edit, and no bug is reported."
 
 ;;; Auto-save
 
+;; Emacs 28 added this variable.  Declared here, a `let' of it reaches
+;; pdf-annot also in Emacs 27, where nothing else declares it.
+(defvar kill-buffer-delete-auto-save-files)
+
 (defun pdf-annot-test-auto-save-file ()
   "Return the auto-save file of the current buffer's annotations."
   (expand-file-name (concat "#" (file-name-nondirectory (buffer-file-name))
