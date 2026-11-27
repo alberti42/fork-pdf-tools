@@ -882,3 +882,72 @@ says how to reload it."
         (should (string-match-p
                  "Could not reload"
                  (with-current-buffer "*Warnings*" (buffer-string))))))))
+
+;;; Writing the file atomically
+
+(defun pdf-view-test-file-bytes (file)
+  "Return the bytes of FILE as a unibyte string."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally file)
+    (buffer-string)))
+
+(ert-deftest pdf-view-save-failing-write-keeps-the-file ()
+  "A write that fails partway leaves the file as it was.
+
+The document is written to a temporary file next to the target, which
+replaces the target only once it is complete."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (let* ((file (buffer-file-name))
+             (old (pdf-view-test-file-bytes file))
+             (orig (symbol-function 'write-region)))
+        (pdf-view-test-annotate 0.1)
+        (cl-letf (((symbol-function 'write-region)
+                   (lambda (_start _end filename &rest _)
+                     ;; Half a file, then the disk is full.
+                     (funcall orig "%PDF-1.4 trunc" nil filename nil 'silent)
+                     (signal 'file-error (list "Writing" "No space left"
+                                               filename)))))
+          (should-error (save-buffer)))
+        (should (equal old (pdf-view-test-file-bytes file)))
+        (should (buffer-modified-p))
+        ;; No temporary file is left behind.
+        (should-not (directory-files dir nil "\\`\\.pdf-tools-"))))))
+
+(ert-deftest pdf-view-save-keeps-the-file-modes ()
+  "A save keeps the modes of the file it replaces."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (with-current-buffer buffer
+      (set-file-modes (buffer-file-name) #o640)
+      (pdf-view-test-annotate 0.1)
+      (save-buffer)
+      (should (= #o640 (file-modes (buffer-file-name)))))))
+
+(ert-deftest pdf-view-save-writes-through-a-symlink ()
+  "A save through a symbolic link writes the file it points to."
+  (pdf-view-test-with-renamable-pdf buffer dir
+    (let ((link (expand-file-name "link.pdf" dir))
+          (real (with-current-buffer buffer (buffer-file-name)))
+          (find-file-visit-truename nil)
+          linked)
+      (make-symbolic-link real link)
+      ;; Else `find-file-noselect' returns this buffer, which visits the
+      ;; file the link points to.
+      (kill-buffer buffer)
+      (unwind-protect
+          (progn
+            (setq linked (find-file-noselect link))
+            (should (equal link (buffer-file-name linked)))
+            (with-current-buffer linked
+              (unless (derived-mode-p 'pdf-view-mode) (pdf-view-mode))
+              (let ((before (length (pdf-info-getannots))))
+                (pdf-view-test-annotate 0.1)
+                (save-buffer)
+                (should (file-symlink-p link))
+                (should (= (1+ before)
+                           (pdf-view-test-saved-annotation-count real))))))
+        (when (buffer-live-p linked)
+          (with-current-buffer linked
+            (set-buffer-modified-p nil)
+            (let (kill-buffer-hook) (kill-buffer))))))))
