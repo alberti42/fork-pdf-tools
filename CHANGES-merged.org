@@ -92,6 +92,8 @@ These branches start from =merged=, not from =master=.  The NEWS section of vers
 
 - The README starts with a note saying what this branch is.
 - doc: drop the links to pdftools.wiki, whose domain has lapsed.  (branch =doc/remove-pdftools-wiki=)
+- =dev/DESIGN-save-safety.org= (branch =fix/save-safety=): the 2026-11-26 annotation loss, the save failures the audit of 2026-11-27 found (A to E), what was decided for each, and the order of the fixes.
+- =dev/DESIGN-annotation-journal.org= (branch =feat/annotation-journal=): design for Emacs holding the annotations as the ground truth, pushing each change to epdfinfo, and pushing the unsaved changes again after epdfinfo reopens the document.
 
 * CI
 
