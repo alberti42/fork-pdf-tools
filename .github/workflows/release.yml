@@ -47,6 +47,11 @@ jobs:
             echo "lisp/pdf-tools.el does not say Version: $VERSION"
             exit 1
           }
+          # pdf-tools-download-epdfinfo downloads the release of this one.
+          grep -q "^(defconst pdf-tools-version \"$VERSION\"" lisp/pdf-tools.el || {
+            echo "pdf-tools-version in lisp/pdf-tools.el is not $VERSION"
+            exit 1
+          }
           grep -qx "\* Version $VERSION" NEWS || {
             echo "NEWS has no section * Version $VERSION"
             exit 1
@@ -180,7 +185,10 @@ jobs:
           package "$name" artifacts/epdfinfo-windows-x86_64/epdfinfo/. \
                   artifacts/epdfinfo-windows-x86_64/VERSIONS.txt
           (cd pkg && zip -qr "../dist/$name.zip" "$name")
+          # pdf-tools-download-epdfinfo checks a download against it.
+          (cd dist && sha256sum -- * > SHA256SUMS)
           ls -l dist
+          cat dist/SHA256SUMS
 
       - name: Attest
         uses: actions/attest-build-provenance@v4
