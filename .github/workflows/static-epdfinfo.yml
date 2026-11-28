@@ -5,10 +5,13 @@ name: Static epdfinfo
 # server-build.yml, which checks that they build, and by release.yml,
 # which attests them and attaches them to the release.
 #
-# Linux: fully static, built on Alpine (server/static/build-linux).  The
-# libraries built from source are cached under the latest poppler
-# version and the hash of the build script: a run builds them again only
-# when poppler has a new release or the script changed.
+# Linux: fully static, built on Alpine (server/static/build-linux).
+# macOS: poppler and its libraries static, only macOS's own libraries
+# dynamic (server/static/build-macos), for macOS 12 and later; signed
+# and notarized by release.yml.  The libraries built from source are
+# cached under the latest poppler version and the hash of the build
+# script: a run builds them again only when poppler has a new release or
+# the script changed.
 
 on:
   workflow_call:
@@ -83,4 +86,66 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: epdfinfo-linux-${{ matrix.arch }}
+          path: out/epdfinfo
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+          - arch: x86_64
+            runner: macos-15-intel
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install the build tools
+        run: brew install meson ninja autoconf automake pkg-config
+
+      - name: Find the latest poppler
+        id: poppler
+        run: |
+          version=$(curl -fsSL https://poppler.freedesktop.org/releases.html \
+            | grep -o 'poppler-[0-9]*\.[0-9]*\.[0-9]*\.tar\.xz' \
+            | head -n 1 | sed 's/^poppler-//; s/\.tar\.xz$//')
+          test -n "$version"
+          echo "poppler $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the libraries
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: static-deps
+          key: static-macos-${{ matrix.arch }}-poppler-${{ steps.poppler.outputs.version }}-${{ hashFiles('server/static/build-macos') }}
+
+      - name: Build the libraries
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: server
+        env:
+          POPPLER_VERSION: ${{ steps.poppler.outputs.version }}
+          PREFIX: ${{ github.workspace }}/static-deps
+        run: static/build-macos deps
+
+      - name: Build epdfinfo
+        working-directory: server
+        env:
+          PREFIX: ${{ github.workspace }}/static-deps
+          OUT: ${{ github.workspace }}/out
+        run: static/build-macos epdfinfo
+
+      - name: Smoke test
+        working-directory: server
+        run: test/smoke-test ../out/epdfinfo ../test/test.pdf
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epdfinfo-macos-${{ matrix.arch }}
           path: out/epdfinfo
