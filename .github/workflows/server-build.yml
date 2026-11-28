@@ -129,6 +129,9 @@ jobs:
         with:
           msystem: ${{ matrix.msystem }}
           update: true
+          # MSYS2 deprecated MINGW64; autobuild still supports it, and the
+          # job checks that it builds until MSYS2 stops updating it.
+          suppress-deprecation-warnings: msystem-mingw64
       - name: Build
         working-directory: server
         run: ./autobuild
