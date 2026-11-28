@@ -16,6 +16,7 @@ on:
       - 'server/**'
       - '.github/workflows/server-build.yml'
       - '.github/workflows/static-epdfinfo.yml'
+      - '.github/scripts/build-badges.py'
   schedule:
     # Every Monday: a distribution's update can break the build without
     # any change here.
