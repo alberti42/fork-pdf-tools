@@ -383,7 +383,7 @@ Returns the buffer of the compilation process."
                  (const :tag "Ask" ask)))
 
 (defconst pdf-tools-release-url
-  "https://github.com/alberti42/fork-pdf-tools/releases/download/v%s/%s"
+  "https://github.com/alberti42/pdf-tools/releases/download/v%s/%s"
   "Where a release's file is: format with the version and the file name.")
 
 (defun pdf-tools--epdfinfo-asset (&optional version)

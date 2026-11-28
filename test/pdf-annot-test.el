@@ -318,7 +318,7 @@ warns, asks for a report, and keeps the buffer modified."
       (pdf-info-editannot (pdf-annot-get-id a) '((contents . "x")))
       (should (buffer-modified-p))
       (should (string-match-p
-               "fork-pdf-tools/issues"
+               "alberti42/pdf-tools/issues"
                (with-current-buffer "*Warnings*" (buffer-string))))
       ;; The table read again cannot tell the edit from the file, so it
       ;; keeps the buffer modified.
@@ -639,7 +639,7 @@ it again, and the buffer stays modified."
       (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
       (pdf-annot-test-crash)
       (should (buffer-modified-p))
-      (should (string-match-p "fork-pdf-tools/issues"
+      (should (string-match-p "alberti42/pdf-tools/issues"
                               (with-current-buffer "*Warnings*" (buffer-string))))
       (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table))))))
 

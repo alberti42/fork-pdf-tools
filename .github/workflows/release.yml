@@ -17,7 +17,7 @@ name: Release
 # the workflow ran on, only when the draft is published.  A user checks a
 # downloaded file with
 #
-#   gh attestation verify FILE -R alberti42/fork-pdf-tools
+#   gh attestation verify FILE -R alberti42/pdf-tools
 #
 # Signing and notarizing use the secrets of the environment `release',
 # which only runs from the branch `merged' may use.

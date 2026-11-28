@@ -5,26 +5,26 @@
 #+Maintainer_Email: vedang.manerikar@gmail.com
 
 [[https://www.gnu.org/software/emacs/][https://img.shields.io/badge/Made%20for-GNU%20Emacs-7F5AB6.svg?logo=gnuemacs&logoColor=white]]
-[[https://github.com/alberti42/fork-pdf-tools/actions/workflows/test.yml][https://github.com/alberti42/fork-pdf-tools/actions/workflows/test.yml/badge.svg?branch=merged]]
-[[https://github.com/alberti42/fork-pdf-tools/actions/workflows/server-build.yml][https://github.com/alberti42/fork-pdf-tools/actions/workflows/server-build.yml/badge.svg?branch=merged]]
+[[https://github.com/alberti42/pdf-tools/actions/workflows/test.yml][https://github.com/alberti42/pdf-tools/actions/workflows/test.yml/badge.svg?branch=merged]]
+[[https://github.com/alberti42/pdf-tools/actions/workflows/server-build.yml][https://github.com/alberti42/pdf-tools/actions/workflows/server-build.yml/badge.svg?branch=merged]]
 [[file:COPYING][https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg]]
 
 #+begin_quote
 *CI checks every week that epdfinfo's dependencies install, and that it builds and runs, on*
 
-[[https://alberti42.github.io/fork-pdf-tools/debian.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Fdebian.json]] [[https://alberti42.github.io/fork-pdf-tools/ubuntu.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Fubuntu.json]] [[https://alberti42.github.io/fork-pdf-tools/fedora.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Ffedora.json]] [[https://alberti42.github.io/fork-pdf-tools/centos.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Fcentos.json]] [[https://alberti42.github.io/fork-pdf-tools/arch.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Farch.json]] [[https://alberti42.github.io/fork-pdf-tools/opensuse.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Fopensuse.json]] [[https://alberti42.github.io/fork-pdf-tools/alpine.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Falpine.json]] [[https://alberti42.github.io/fork-pdf-tools/void.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Fvoid.json]] [[https://alberti42.github.io/fork-pdf-tools/nixos.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Fnixos.json]] [[https://alberti42.github.io/fork-pdf-tools/macos.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Fmacos.json]] [[https://alberti42.github.io/fork-pdf-tools/windows.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Fwindows.json]] [[https://alberti42.github.io/fork-pdf-tools/freebsd.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Ffreebsd.json]] [[https://alberti42.github.io/fork-pdf-tools/netbsd.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Fnetbsd.json]] [[https://alberti42.github.io/fork-pdf-tools/openbsd.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Ffork-pdf-tools%2Fbadges%2Fopenbsd.json]]
+[[https://alberti42.github.io/pdf-tools/debian.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Fdebian.json]] [[https://alberti42.github.io/pdf-tools/ubuntu.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Fubuntu.json]] [[https://alberti42.github.io/pdf-tools/fedora.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Ffedora.json]] [[https://alberti42.github.io/pdf-tools/centos.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Fcentos.json]] [[https://alberti42.github.io/pdf-tools/arch.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Farch.json]] [[https://alberti42.github.io/pdf-tools/opensuse.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Fopensuse.json]] [[https://alberti42.github.io/pdf-tools/alpine.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Falpine.json]] [[https://alberti42.github.io/pdf-tools/void.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Fvoid.json]] [[https://alberti42.github.io/pdf-tools/nixos.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Fnixos.json]] [[https://alberti42.github.io/pdf-tools/macos.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Fmacos.json]] [[https://alberti42.github.io/pdf-tools/windows.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Fwindows.json]] [[https://alberti42.github.io/pdf-tools/freebsd.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Ffreebsd.json]] [[https://alberti42.github.io/pdf-tools/netbsd.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Fnetbsd.json]] [[https://alberti42.github.io/pdf-tools/openbsd.html][https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fraw.githubusercontent.com%2Falberti42%2Fpdf-tools%2Fbadges%2Fopenbsd.json]]
 #+end_quote
 
 This is a fork of [[https://github.com/vedang/pdf-tools][pdf-tools]], maintained on its own.  It started from upstream
 =master= with the pull requests open there, and has much of its own work since:
 continuous scrolling, rendering without waiting, annotations that survive
-crashes, and ready-made epdfinfo programs.  [[https://github.com/alberti42/fork-pdf-tools/releases][Releases]] list the changes of each
+crashes, and ready-made epdfinfo programs.  [[https://github.com/alberti42/pdf-tools/releases][Releases]] list the changes of each
 version, starting with 2.0.0; [[file:CHANGES-merged.org][CHANGES-merged.org]] lists the branches merged.
 
 #+begin_src emacs-lisp
 (use-package pdf-tools
   :straight '(pdf-tools :type git :host github
-                        :repo "alberti42/fork-pdf-tools" :branch "merged"
+                        :repo "alberti42/pdf-tools" :branch "merged"
                         :files (:defaults "README" ("build" "Makefile") ("build" "server"))))
 #+end_src
 
@@ -32,14 +32,14 @@ With the package manager built into Emacs 30 or later:
 
 #+begin_src emacs-lisp
 (use-package pdf-tools
-  :vc (:url "https://github.com/alberti42/fork-pdf-tools" :branch "merged"
+  :vc (:url "https://github.com/alberti42/pdf-tools" :branch "merged"
        :lisp-dir "lisp" :rev :newest))
 #+end_src
 
 On Emacs 29, evaluate this once instead:
 
 #+begin_src emacs-lisp
-(package-vc-install '(pdf-tools :url "https://github.com/alberti42/fork-pdf-tools"
+(package-vc-install '(pdf-tools :url "https://github.com/alberti42/pdf-tools"
                                 :branch "merged" :lisp-dir "lisp"))
 #+end_src
 
@@ -55,10 +55,10 @@ too, usually by cherry-picking the pull request's commits.
 
 - A problem in code both share: open the issue or pull request upstream or here,
   as you prefer.  Both are reviewed.
-- A problem in code only this fork has: please report it [[https://github.com/alberti42/fork-pdf-tools/issues][here]].
+- A problem in code only this fork has: please report it [[https://github.com/alberti42/pdf-tools/issues][here]].
 
 Pull requests are welcome here.  GitHub proposes the original project as the
-target of a new pull request; choose =alberti42/fork-pdf-tools= and the branch
+target of a new pull request; choose =alberti42/pdf-tools= and the branch
 =merged= instead.
 
 From the table of contents on, this file is the upstream README.

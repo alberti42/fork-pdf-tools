@@ -7,7 +7,7 @@ Windows in the DLLs next to it.  VERSIONS.txt gives the version of
 each.  Their sources are at the addresses given; the source of
 pdf-tools, with the scripts that built this program
 (server/static/build-linux, server/static/build-macos), is at
-https://github.com/alberti42/fork-pdf-tools.
+https://github.com/alberti42/pdf-tools.
 
 Library          License                      Source
 ---------------  ---------------------------  -----------------------------------------------

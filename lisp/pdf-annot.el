@@ -789,7 +789,7 @@ a bug: it is added again, and Emacs warns."
        (format "After epdfinfo opened %s again, %d of the annotations \
 Emacs keeps for it matched none in the file, and were added again.  \
 This is a bug in pdf-tools; please report it at \
-https://github.com/alberti42/fork-pdf-tools/issues, with the steps that \
+https://github.com/alberti42/pdf-tools/issues, with the steps that \
 led to it."
                (buffer-name) (length unmatched))
        :error))))
@@ -1139,7 +1139,7 @@ read now could not tell the changes not saved from the file."
    (format "The annotations Emacs keeps for %s no longer match the \
 document epdfinfo has: %s.  The buffer stays modified until you save \
 it.  This is a bug in pdf-tools; please report it at \
-https://github.com/alberti42/fork-pdf-tools/issues, with the steps that \
+https://github.com/alberti42/pdf-tools/issues, with the steps that \
 led to it."
            (buffer-name) what)
    :error))
