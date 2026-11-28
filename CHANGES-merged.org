@@ -2,6 +2,8 @@
 
 What the =merged= branch carries on top of upstream [[https://github.com/vedang/pdf-tools][pdf-tools]] =master= (365f882, 2026-01-08).  The README says what the branch is for.
 
+This file lists the branches merged up to 2026-11-28.  Later changes are committed on =merged= directly, or merged from a branch, and recorded in NEWS and the commit messages.
+
 Every other branch here is one of three things: the head of a pull request already open upstream, listed below with its number; a fix with no pull request yet, which is a candidate for one; or a feature built on =merged=.  None of them has reached upstream =master=, which has not moved since 2026-01-08.
 
 * Pull requests open upstream
