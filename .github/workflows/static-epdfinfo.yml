@@ -8,7 +8,9 @@ name: Static epdfinfo
 # Linux: fully static, built on Alpine (server/static/build-linux).
 # macOS: poppler and its libraries static, only macOS's own libraries
 # dynamic (server/static/build-macos), for macOS 12 and later; signed
-# and notarized by release.yml.  The libraries built from source are
+# and notarized by release.yml.  Windows: built with MSYS2 UCRT64, with
+# the DLLs it needs in its directory, uploaded as that directory.  The
+# libraries built from source are
 # cached under the latest poppler version and the hash of the build
 # script: a run builds them again only when poppler has a new release or
 # the script changed.
@@ -148,4 +150,37 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: epdfinfo-macos-${{ matrix.arch }}
+          path: out/epdfinfo
+
+  windows:
+    name: Windows x86_64
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+
+      # autobuild -i puts epdfinfo.exe in the directory with the DLLs it
+      # needs, so it runs without MSYS2.
+      - name: Build
+        working-directory: server
+        run: ./autobuild -i "$GITHUB_WORKSPACE/out/epdfinfo"
+
+      - name: Smoke test, without MSYS2 on the PATH
+        working-directory: server
+        run: |
+          dir="$GITHUB_WORKSPACE/out/epdfinfo"
+          PATH="$dir:/usr/bin" test/smoke-test "$dir/epdfinfo.exe" ../test/test.pdf
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epdfinfo-windows-x86_64
           path: out/epdfinfo
