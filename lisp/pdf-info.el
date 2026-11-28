@@ -347,8 +347,8 @@ used anyway.  Return the version of the program, as
        (if (eq problem 'older)
            (format "The epdfinfo program %s is %s, but these Lisp files \
 expect version %s.  PDF Tools uses it anyway, without the fixes made \
-since.  Rebuild it with `M-x pdf-tools-install', which offers to restart \
-the server with the new program."
+since.  Get a new one with `M-x pdf-tools-install', which downloads or \
+builds it, then offers to restart the server with the new program."
                    pdf-info-epdfinfo-program
                    (if version (concat "version " version)
                      "older than version 1.0.0")
