@@ -197,3 +197,38 @@ jobs:
           run: |
             cd server
             yes | ./autobuild && test/smoke-test
+
+  # The live badges of the README: for each system, a JSON file that
+  # shields.io draws, and a page that forwards to the system's job.  On
+  # the branch `badges', which GitHub Pages serves.  Only for runs on
+  # merged.
+  badges:
+    name: Badges
+    needs: [static, linux, linux-arm64, macos, windows, bsd]
+    if: always() && github.ref == 'refs/heads/merged'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Write the badges
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100" > jobs.json
+          python3 .github/scripts/build-badges.py jobs.json site
+
+      - name: Commit them to the branch badges
+        run: |
+          cd site
+          touch .nojekyll
+          git init -q -b badges
+          git add -A
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "badges: run ${{ github.run_id }} of ${{ github.sha }}"
+          # The branch holds only the latest badges: no history to keep.
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" badges
