@@ -121,3 +121,4 @@ These branches start from =merged=, not from =master=.  The NEWS section of vers
 - fix: ~pdf-tools-download-epdfinfo~ puts the new files in place of the old ones instead of writing over them, which on macOS got the new program killed while a server ran the old one; ~pdf-info-check-epdfinfo~ reports a program killed by a signal.  (branch =fix/download-replace=)
 - release: the version is 2.0.2, with its notes in =dev/release-notes/2.0.2.md=.  (branch =release/2.0.2=)
 - fix: every page shows a blank placeholder of its size until it is drawn, and again after it leaves the window, so a fast scroll no longer shows the buffer's text as tiny lines.  (branch =fix/roll-placeholders=)
+- fix: =pdf-annot.el= loads =pdf-links.el=, whose functions ~pdf-annot-edit~ uses; native compilation no longer warns about them.  (branch =fix/annot-require-links=)
