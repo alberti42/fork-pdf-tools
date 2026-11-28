@@ -123,25 +123,28 @@ jobs:
           echo "poppler $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # Outside the workspace, whose path holds the repository's name: the
+      # pkg-config files of the libraries hold their absolute path, which
+      # the key holds too.
       - name: Restore the libraries
         id: cache
         uses: actions/cache@v6
         with:
-          path: static-deps
-          key: static-macos-${{ matrix.arch }}-poppler-${{ steps.poppler.outputs.version }}-${{ hashFiles('server/static/deps-macos') }}
+          path: ${{ runner.temp }}/static-deps
+          key: static-macos-${{ matrix.arch }}-poppler-${{ steps.poppler.outputs.version }}-${{ hashFiles('server/static/deps-macos') }}-${{ runner.temp }}
 
       - name: Build the libraries
         if: steps.cache.outputs.cache-hit != 'true'
         working-directory: server
         env:
           POPPLER_VERSION: ${{ steps.poppler.outputs.version }}
-          PREFIX: ${{ github.workspace }}/static-deps
+          PREFIX: ${{ runner.temp }}/static-deps
         run: static/build-macos deps
 
       - name: Build epdfinfo
         working-directory: server
         env:
-          PREFIX: ${{ github.workspace }}/static-deps
+          PREFIX: ${{ runner.temp }}/static-deps
           OUT: ${{ github.workspace }}/out
         run: static/build-macos epdfinfo
 
