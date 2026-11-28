@@ -44,9 +44,10 @@ On Emacs 29, evaluate this once instead:
 #+end_src
 
 The =merged= branch moves as fixes are added; a release is a tag on it, such as
-=v2.0.0=.  Each release has ready-made epdfinfo programs for Linux, macOS and
-Windows: download the one for your system and set ~pdf-info-epdfinfo-program~ to
-it, or build one with =M-x pdf-tools-install=.
+=v2.0.0=.  Each release has ready-made epdfinfo programs for Linux, macOS
+(signed and notarized by Apple) and Windows: download the one for your system and
+set ~pdf-info-epdfinfo-program~ to it, or let =M-x pdf-tools-install= download
+it.
 
 *Issues and pull requests.*  We review every issue and pull request submitted to
 [[https://github.com/vedang/pdf-tools][the original project]].  Where it concerns code this fork shares, the fix comes here
