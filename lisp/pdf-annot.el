@@ -507,6 +507,11 @@ The current buffer is the one TABLE belongs to."
        (eq (pdf-annot--table-process table) (pdf-info-process))
        (process-live-p (pdf-annot--table-process table))))
 
+(defvar pdf-annot--resyncing nil
+  "The tables `pdf-annot--table-resync' is pushing to the server.
+While it asks the user, timers run, and one of them could start a second
+resync of the same table, which would push its changes twice.")
+
 (defun pdf-annot--table (buffer)
   "Return the table of the annotations of BUFFER, reading it if needed.
 A table whose server process is gone, and that has changes not saved,
@@ -516,7 +521,10 @@ pushes them to the running server first: see `pdf-annot--table-resync'."
                (not (pdf-annot--table-valid-p pdf-annot--table))
                (pdf-annot--table-pending-p pdf-annot--table))
       (pdf-annot--table-resync pdf-annot--table))
-    (unless (pdf-annot--table-valid-p pdf-annot--table)
+    (unless (or (pdf-annot--table-valid-p pdf-annot--table)
+                ;; Asked while the resync waits for the user: the
+                ;; table stays until the resync ends.
+                (memq pdf-annot--table pdf-annot--resyncing))
       (let ((annotations (let ((pdf-info-asynchronous nil))
                            (pdf-info-getannots)))
             (table (pdf-annot--table-make (pdf-info-process))))
@@ -795,6 +803,12 @@ changes on that version, or drop them to a file and show that version.
 Dropped, the changes are written to an .eld file, which opens, so they
 are not lost: `pdf-annot-apply-unsaved' puts them back.  Return non-nil
 if the changes were pushed."
+  (unless (memq table pdf-annot--resyncing)
+    (let ((pdf-annot--resyncing (cons table pdf-annot--resyncing)))
+      (pdf-annot--table-resync-1 table))))
+
+(defun pdf-annot--table-resync-1 (table)
+  "Do the work of `pdf-annot--table-resync' for TABLE."
   (let ((pdf-info-before-annotation-change-functions nil)
         (pdf-info-annotation-change-functions nil)
         (pdf-info-asynchronous nil))
@@ -835,7 +849,10 @@ them."
   (let ((table (with-current-buffer (or (buffer-base-buffer) (current-buffer))
                  pdf-annot--table)))
     (when (and table (pdf-annot--table-pending-p table))
-      (pdf-annot--table-resync table)
+      ;; A table that is valid had its changes pushed already, e.g. by a
+      ;; read of the annotations after the crash.
+      (unless (pdf-annot--table-valid-p table)
+        (pdf-annot--table-resync table))
       t)))
 
 (defun pdf-annot--table-unrestored-p ()
@@ -845,6 +862,7 @@ It is on `pdf-info-unrestored-document-functions'."
                  pdf-annot--table)))
     (and table
          (not (pdf-annot--table-valid-p table))
+         (not (memq table pdf-annot--resyncing))
          (pdf-annot--table-pending-p table))))
 
 ;; * The unsaved changes in a file
