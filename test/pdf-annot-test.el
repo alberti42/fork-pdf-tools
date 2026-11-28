@@ -503,6 +503,26 @@ that pushes the changes ran, pushes them first."
       (save-buffer)
       (should (equal expected (pdf-annot-test-saved-file (buffer-file-name)))))))
 
+(ert-deftest pdf-annot-resync-runs-once-per-crash ()
+  "The changes are pushed once, when the buffer reads its annotations
+after a crash before the recovery after it runs."
+  (pdf-annot-test-with-copy
+    (let ((pdf-info-restart-process t)
+          (expected (pdf-annot-test-make-changes))
+          (unsaved (pdf-annot-test-unsaved))
+          (process (pdf-info-process)))
+      (signal-process process 'SIGKILL)
+      ;; Its sentinel runs, but not the timer of the recovery.
+      (while (process-live-p process)
+        (accept-process-output process 0.01 nil 1))
+      (pdf-annot-getannots)
+      (dotimes (_ 20)
+        (accept-process-output nil 0.05))
+      (should (equal unsaved (pdf-annot-test-unsaved)))
+      (should (equal (pdf-annot-test-from-server) (pdf-annot-test-from-table)))
+      (save-buffer)
+      (should (equal expected (pdf-annot-test-saved-file (buffer-file-name)))))))
+
 (defun pdf-annot-test-other-program-writes (file)
   "Write FILE as another program would: FILE with a text note added on
 page 5, and without the file attachment test.pdf has on page 4."
@@ -544,6 +564,30 @@ on that version, keeping what the other program did."
         (should-not (string-match-p "issues"
                                     (with-current-buffer "*Warnings*"
                                       (buffer-string))))))))
+
+(ert-deftest pdf-annot-resync-asks-once-while-timers-run ()
+  "While Emacs asks about the file changed on disk, timers run; none of
+them pushes the changes a second time, or asks again."
+  (pdf-annot-test-with-copy
+    (let ((pdf-info-restart-process t)
+          (asked 0))
+      (pdf-annot-test-make-changes)
+      (let ((unsaved (pdf-annot-test-unsaved)))
+        (pdf-annot-test-other-program-writes (buffer-file-name))
+        (cl-letf (((symbol-function 'read-multiple-choice)
+                   (lambda (&rest _)
+                     (cl-incf asked)
+                     ;; As while the user reads the question.
+                     (dotimes (_ 10)
+                       (accept-process-output nil 0.05))
+                     '(?p)))
+                  ((symbol-function 'ask-user-about-supersession-threat)
+                   #'ignore))
+          (pdf-annot-test-crash))
+        (should (= 1 asked))
+        (should (equal unsaved (pdf-annot-test-unsaved)))
+        (should (equal (pdf-annot-test-from-server)
+                       (pdf-annot-test-from-table)))))))
 
 (ert-deftest pdf-annot-resync-drops-to-a-file-on-a-file-changed-on-disk ()
   "Dropping the changes shows the other program's version, and writes the

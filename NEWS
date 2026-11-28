@@ -1,6 +1,7 @@
 -*- org -*-
 * Version 2.0.1
 ** Fixes
+- After a crash of epdfinfo, the unsaved annotations are restored once.  In 2.0.0 they could be restored twice: an added annotation appeared twice, and the question about a file changed on disk came twice.  That happened when the annotations were read before the recovery ran, or while the question waited for an answer.
 - ~pdf-tools-download-epdfinfo~, and the download in =M-x pdf-tools-install=, install the program on macOS and Windows; in 2.0.0 they failed with "epdfinfo-2.0.0-macos-universal.zip has no epdfinfo", and =M-x pdf-tools-install= built the program instead.
 
 * Version 2.0.0
