@@ -126,7 +126,7 @@ This variable has no effect if `pdf-info-log' is nil."
   :type 'integer)
 
 (define-obsolete-variable-alias 'pdf-info-restart-process-p
-  'pdf-info-restart-process "1.4.0")
+  'pdf-info-restart-process "2.0.0")
 
 (defcustom pdf-info-restart-process 'ask
   "What to do when the epdfinfo server died.

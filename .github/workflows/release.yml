@@ -1,0 +1,164 @@
+name: Release
+
+# Build the files of a release, attest their provenance, and create a
+# draft release with them.  Started by hand, for a version VERSION:
+#
+#   gh workflow run release.yml -f version=VERSION --ref merged
+#
+# The draft is for review: GitHub creates its tag vVERSION, on the commit
+# the workflow ran on, only when the draft is published.  A user checks a
+# downloaded file with
+#
+#   gh attestation verify FILE -R alberti42/fork-pdf-tools
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version, e.g. 2.0.0; Version: in lisp/pdf-tools.el must say the same'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: Source archive
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check the version
+        run: |
+          grep -qx ";; Version: $VERSION" lisp/pdf-tools.el || {
+            echo "lisp/pdf-tools.el does not say Version: $VERSION"
+            exit 1
+          }
+          grep -qx "\* Version $VERSION" NEWS || {
+            echo "NEWS has no section * Version $VERSION"
+            exit 1
+          }
+
+      - name: Archive the source
+        run: |
+          git archive --prefix="pdf-tools-$VERSION/" \
+            -o "pdf-tools-$VERSION.tar.gz" HEAD
+
+      - name: Attest the archive
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: pdf-tools-${{ inputs.version }}.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: pdf-tools-${{ inputs.version }}.tar.gz
+
+  windows:
+    name: Windows epdfinfo
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: zip
+
+      # autobuild -i puts epdfinfo.exe in the directory with the DLLs it
+      # needs, so it runs without MSYS2.
+      - name: Build
+        working-directory: server
+        run: ./autobuild -i "$GITHUB_WORKSPACE/epdfinfo-$VERSION-windows-x86_64"
+
+      - name: Smoke test, without MSYS2 on the PATH
+        working-directory: server
+        run: |
+          dir="$GITHUB_WORKSPACE/epdfinfo-$VERSION-windows-x86_64"
+          PATH="$dir:/usr/bin" test/smoke-test "$dir/epdfinfo.exe"
+
+      - name: Zip
+        run: |
+          zip -r "epdfinfo-$VERSION-windows-x86_64.zip" \
+            "epdfinfo-$VERSION-windows-x86_64"
+
+      - name: Attest the zip
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: epdfinfo-${{ inputs.version }}-windows-x86_64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: epdfinfo-${{ inputs.version }}-windows-x86_64.zip
+
+  release:
+    name: Draft release
+    needs: [source, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+
+      # The NEWS section of the version, from Org to Markdown: headings,
+      # nested items, and ~code~ and =verbatim=.
+      - name: Write the notes
+        run: |
+          # shellcheck disable=SC2016  # The backticks are Markdown.
+          awk -v v="* Version $VERSION" '
+            $0 == v {on = 1; next}
+            on && /^\* / {exit}
+            on {print}' NEWS \
+            | sed -E -e 's/^\*\* (.*)/### \1/' \
+                     -e 's/^  \+ /  - /' \
+                     -e 's/~([^~]+)~/`\1`/g' \
+                     -e 's/=([^= ][^=]*)=/`\1`/g' > notes.md
+          cat >> notes.md <<EOF
+
+          ### Files
+
+          - \`pdf-tools-$VERSION.tar.gz\`: the source of this release.
+          - \`epdfinfo-$VERSION-windows-x86_64.zip\`: the epdfinfo server for
+            Windows, with the DLLs it needs, built with MSYS2 UCRT64.
+
+          GitHub attests where both were built.  To check a file:
+
+              gh attestation verify FILE -R ${{ github.repository }}
+          EOF
+
+      - name: Create the draft release
+        run: |
+          gh release create "v$VERSION" files/* \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "pdf-tools $VERSION" \
+            --notes-file notes.md
