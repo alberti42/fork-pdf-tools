@@ -7,7 +7,7 @@
 ;; URL: http://github.com/vedang/pdf-tools/
 ;; Keywords: files, multimedia
 ;; Package: pdf-tools
-;; Version: 2.0.1
+;; Version: 2.0.2
 ;; Package-Requires: ((emacs "27.1") (tablist "1.0") (let-alist "1.0.4"))
 
 ;; This program is free software; you can redistribute it and/or modify
@@ -102,7 +102,7 @@
 
 (defvar url-http-response-status)
 
-(defconst pdf-tools-version "2.0.1"
+(defconst pdf-tools-version "2.0.2"
   "The version of PDF Tools, as its Version: header says.
 `pdf-tools-download-epdfinfo' downloads the epdfinfo of this release.")
 
