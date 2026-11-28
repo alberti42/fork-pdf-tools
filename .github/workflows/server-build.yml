@@ -9,8 +9,9 @@ name: Build epdfinfo
 # also has no package lists yet, so each job reads them first.
 
 on:
+  # Any branch, but only when the server or these workflows change.
   push:
-    branches: [merged, 'ci/**']
+    branches: ['**']
     paths:
       - 'server/**'
       - '.github/workflows/server-build.yml'
