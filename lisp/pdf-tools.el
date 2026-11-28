@@ -535,16 +535,18 @@ server/autobuild; this can install packages.")
   "Install PDF-Tools in all current and future PDF buffers.
 
 If the `pdf-info-epdfinfo-program' is not running or does not
-appear to be working, attempt to rebuild it.  If this build
-succeeded, continue with the activation of the package.
-Otherwise fail silently, i.e. no error is signaled.
+appear to be working, get a new one: download the program of this
+version's release, or build it, as `pdf-tools-epdfinfo-source' says.
+A failed download falls back to building.  If this succeeded,
+continue with the activation of the package.
 
 If the program works but is older than `pdf-info-epdfinfo-version',
-offer to rebuild it, and activate the package with the older
-program if the build is declined or fails.
+offer to replace it the same way, and activate the package with the
+older program if that is declined or fails.
 
-Build the program (if necessary) without asking first, if
-NO-QUERY-P is non-nil.
+Get the program (if necessary) without asking first, if NO-QUERY-P is
+non-nil: download it where the release has one for this system, else
+build it.
 
 Don't attempt to install system packages, if SKIP-DEPENDENCIES-P
 is non-nil.
