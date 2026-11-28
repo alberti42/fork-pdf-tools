@@ -118,3 +118,4 @@ These branches start from =merged=, not from =master=.  The NEWS section of vers
 - fix: ~pdf-tools-download-epdfinfo~ finds the program unpacked from a =.zip= archive, so the download works on macOS and Windows; in 2.0.0 it failed and =M-x pdf-tools-install= built the program instead.  (branch =fix/download-zip=)
 - release: the version is 2.0.1, with its notes in =dev/release-notes/2.0.1.md=.  (branch =release/2.0.1=)
 - fix: after a crash of epdfinfo, the unsaved annotations are restored once; they could be pushed twice, when the annotations were read before the recovery ran, or while it asked about a file changed on disk.  (branch =fix/resync-once=)
+- fix: ~pdf-tools-download-epdfinfo~ puts the new files in place of the old ones instead of writing over them, which on macOS got the new program killed while a server ran the old one; ~pdf-info-check-epdfinfo~ reports a program killed by a signal.  (branch =fix/download-replace=)
