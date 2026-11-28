@@ -258,8 +258,10 @@ os_netbsd() {
     PKGCMD=pkgin
     PKGARGS=install
     # pkgsrc's poppler has the glib library; poppler-glib is gone.  Its
-    # binary package needs the X11 libraries of the xbase set.
+    # binary package needs the X11 libraries of the xbase set, and
+    # building against it the pkg-config files of the xcomp set.
     PACKAGES="autoconf automake poppler png pkgconf"
+    export PKG_CONFIG_PATH="${PKG_CONFIG_PATH}:/usr/X11R7/lib/pkgconfig"
     return 0
 }
 

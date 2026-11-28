@@ -167,11 +167,14 @@ jobs:
           usesh: true
           # autobuild installs with pkgin, which NetBSD does not install
           # by default.  The binary poppler package needs the X11
-          # libraries of the xbase set, which a desktop install has.
+          # libraries of the xbase set, and building against it the
+          # pkg-config files of the xcomp set, which a desktop install has.
           prepare: |
             pkg_add pkgin
-            ftp -o /tmp/xbase.tar.xz "https://cdn.netbsd.org/pub/NetBSD/NetBSD-$(uname -r)/$(uname -m)/binary/sets/xbase.tar.xz"
-            tar -xJpf /tmp/xbase.tar.xz -C /
+            for set in xbase xcomp; do
+              ftp -o /tmp/$set.tar.xz "https://cdn.netbsd.org/pub/NetBSD/NetBSD-$(uname -r)/$(uname -m)/binary/sets/$set.tar.xz"
+              tar -xJpf /tmp/$set.tar.xz -C /
+            done
           run: |
             cd server
             yes | ./autobuild && test/smoke-test
