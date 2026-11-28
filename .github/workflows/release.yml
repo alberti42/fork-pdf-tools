@@ -11,6 +11,8 @@ name: Release
 # COPYING, COPYING.SYNCTEX, THIRD-PARTY.txt, which names the libraries
 # it contains with their licenses, and VERSIONS.txt, their versions.
 #
+# The notes come from dev/release-notes/VERSION.md, written by hand.
+#
 # The draft is for review: GitHub creates its tag vVERSION, on the commit
 # the workflow ran on, only when the draft is published.  A user checks a
 # downloaded file with
@@ -47,6 +49,10 @@ jobs:
           }
           grep -qx "\* Version $VERSION" NEWS || {
             echo "NEWS has no section * Version $VERSION"
+            exit 1
+          }
+          test -f "dev/release-notes/$VERSION.md" || {
+            echo "No release notes dev/release-notes/$VERSION.md"
             exit 1
           }
 
@@ -181,37 +187,21 @@ jobs:
         with:
           subject-path: dist/*
 
-      # The NEWS section of the version, from Org to Markdown: headings,
-      # nested items, and ~code~ and =verbatim=.
+      # The notes are written by hand, short; NEWS has the details.
       - name: Write the notes
         run: |
-          # shellcheck disable=SC2016  # The backticks are Markdown.
-          awk -v v="* Version $VERSION" '
-            $0 == v {on = 1; next}
-            on && /^\* / {exit}
-            on {print}' NEWS \
-            | sed -E -e 's/^\*\* (.*)/### \1/' \
-                     -e 's/^  \+ /  - /' \
-                     -e 's/~([^~]+)~/`\1`/g' \
-                     -e 's/=([^= ][^=]*)=/`\1`/g' > notes.md
+          cp "dev/release-notes/$VERSION.md" notes.md
           cat >> notes.md <<EOF
 
-          ### Files
+          ### Downloads
 
-          - \`pdf-tools-$VERSION.tar.gz\`: the source of this release.
-          - \`epdfinfo-$VERSION-linux-x86_64.tar.gz\`, \`-linux-arm64.tar.gz\`:
-            the epdfinfo server for Linux, static: it runs on any
-            distribution, without poppler installed.
-          - \`epdfinfo-$VERSION-macos-universal.zip\`: for macOS 12 and
-            later, on Apple silicon and Intel, signed and notarized.
-          - \`epdfinfo-$VERSION-windows-x86_64.zip\`: for Windows, with the
-            DLLs it needs.
+          The epdfinfo server, ready to use: set \`pdf-info-epdfinfo-program\` to it.
 
-          Each epdfinfo contains poppler and the libraries named in
-          THIRD-PARTY.txt.  To use one, set \`pdf-info-epdfinfo-program\`
-          to it.  GitHub attests where every file was built:
+          - Linux, any distribution: \`epdfinfo-$VERSION-linux-x86_64.tar.gz\`, \`-arm64.tar.gz\`
+          - macOS 12 or later, Apple silicon and Intel, signed and notarized: \`epdfinfo-$VERSION-macos-universal.zip\`
+          - Windows: \`epdfinfo-$VERSION-windows-x86_64.zip\`
 
-              gh attestation verify FILE -R ${{ github.repository }}
+          Each contains the licenses of the libraries in it.  To check where a file was built: \`gh attestation verify FILE -R ${{ github.repository }}\`
           EOF
 
       - name: Create the draft release
