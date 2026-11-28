@@ -143,6 +143,23 @@ into the directory, with the files that come with it, and runs."
                      (with-output-to-string
                        (call-process program nil standard-output)))))))
 
+(ert-deftest pdf-tools-download-epdfinfo-replaces-the-old-program ()
+  "The download puts a new file in place of the old program, which it
+does not write over: a server running the old one keeps it."
+  (require 'pdf-tools)
+  (pdf-tools-test-with-fake-release (dir asset)
+    (let ((old (expand-file-name "epdfinfo" dir)))
+      (with-temp-file old (insert "old\n"))
+      (let ((inode (file-attribute-inode-number (file-attributes old))))
+        (pdf-tools-download-epdfinfo dir)
+        (should-not (equal inode (file-attribute-inode-number
+                                  (file-attributes old))))
+        (should (equal "epdfinfo 1.2.1\n"
+                       (with-output-to-string
+                         (call-process old nil standard-output))))
+        ;; No temporary file is left.
+        (should-not (directory-files dir nil "\\`\\.pdf-tools-"))))))
+
 (ert-deftest pdf-tools-download-epdfinfo-refuses-a-wrong-checksum ()
   "A download that does not match SHA256SUMS is not installed."
   (require 'pdf-tools)

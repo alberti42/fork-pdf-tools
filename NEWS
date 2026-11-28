@@ -1,4 +1,9 @@
 -*- org -*-
+* Version 2.0.2
+** Fixes
+- ~pdf-tools-download-epdfinfo~ puts the new files in place of the old ones instead of writing over them.  On macOS, after the download wrote over the program of a running server, macOS killed the new program when it ran ("Killed: 9") until the old server exited, and =M-x pdf-info-restart-server= failed.
+- ~pdf-info-check-epdfinfo~ reports a program killed by a signal, e.g. "Killed: 9"; it signalled "Wrong type argument: number-or-marker-p".
+
 * Version 2.0.1
 ** Fixes
 - After a crash of epdfinfo, the unsaved annotations are restored once.  In 2.0.0 they could be restored twice: an added annotation appeared twice, and the question about a file changed on disk came twice.  That happened when the annotations were read before the recovery ran, or while the question waited for an answer.

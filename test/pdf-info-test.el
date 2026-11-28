@@ -246,6 +246,22 @@ The option keeps its value, and starting the server asks again next time."
           (make-temp-name "pdf-info")))
      (pdf-info-check-epdfinfo))))
 
+(ert-deftest pdf-info-check-epdfinfo-reports-a-killed-program ()
+  "A program killed by a signal is reported with the signal, as macOS
+reports one it kills when its file was written over while it ran."
+  (skip-unless (memq system-type '(gnu/linux darwin berkeley-unix)))
+  (let ((program (make-temp-file "pdf-info-test-killed-")))
+    (unwind-protect
+        (progn
+          (with-temp-file program
+            (insert "#!/bin/sh\nkill -9 $$\n"))
+          (set-file-modes program #o755)
+          (let* ((pdf-info-epdfinfo-program program)
+                 (err (should-error (pdf-info-check-epdfinfo))))
+            (should (eq 'error (car err)))
+            (should (string-match-p "Killed" (cadr err)))))
+      (delete-file program))))
+
 ;; FIXME: Write me.
 ;; (ert-deftest pdf-info-getattachment-from-annot ()
 ;;   (pdf-test-with-test-pdf

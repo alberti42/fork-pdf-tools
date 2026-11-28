@@ -276,13 +276,17 @@ Returns nil."
             (with-temp-file cmdfile
               (insert (format "renderpage:%s:1:100\nquit\n"
                               (pdf-info-query--escape pdffile))))
-            (unless (= 0 (apply #'call-process
-                                executable cmdfile (current-buffer)
-                                nil (when pdf-info-epdfinfo-error-filename
-                                      (list pdf-info-epdfinfo-error-filename))))
-              (error "Error running `%s': %s"
-                     pdf-info-epdfinfo-program
-                     (buffer-string))))
+            ;; STATUS is a string, e.g. "Killed: 9", for a program
+            ;; killed by a signal.
+            (let ((status (apply #'call-process
+                                 executable cmdfile (current-buffer)
+                                 nil (when pdf-info-epdfinfo-error-filename
+                                       (list pdf-info-epdfinfo-error-filename)))))
+              (unless (eql 0 status)
+                (error "Error running `%s' (%s): %s"
+                       pdf-info-epdfinfo-program
+                       (if (stringp status) status (format "exit status %s" status))
+                       (buffer-string)))))
         (when (file-exists-p cmdfile)
           (delete-file cmdfile))
         (when (file-exists-p pdffile)
