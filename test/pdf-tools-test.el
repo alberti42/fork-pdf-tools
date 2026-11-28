@@ -213,7 +213,11 @@ the release has no program; ask only with `ask'."
 is an error, not a file holding the server's error page; a file it has
 is written as it came, without the headers."
   (require 'pdf-tools)
-  (let ((target (make-temp-file "pdf-tools-test-download-")))
+  ;; Loaded here, url would replace the fake below with the real
+  ;; function, and the test would download from GitHub.
+  (require 'url)
+  (let ((target (make-temp-file "pdf-tools-test-download-"))
+        (pdf-tools-version "9.9.9"))
     (delete-file target)
     (unwind-protect
         (cl-flet ((answer (status body)
