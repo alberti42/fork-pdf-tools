@@ -51,7 +51,7 @@ jobs:
 
       - name: Restore the libraries
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: static-deps
           key: static-linux-${{ matrix.arch }}-poppler-${{ steps.poppler.outputs.version }}-${{ hashFiles('server/static/deps-linux') }}
@@ -85,7 +85,7 @@ jobs:
               test/smoke-test ../out/epdfinfo ../test/test.pdf
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: epdfinfo-linux-${{ matrix.arch }}
           path: |
@@ -125,7 +125,7 @@ jobs:
 
       - name: Restore the libraries
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: static-deps
           key: static-macos-${{ matrix.arch }}-poppler-${{ steps.poppler.outputs.version }}-${{ hashFiles('server/static/deps-macos') }}
@@ -149,7 +149,7 @@ jobs:
         working-directory: server
         run: test/smoke-test ../out/epdfinfo ../test/test.pdf
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: epdfinfo-macos-${{ matrix.arch }}
           path: |
@@ -196,7 +196,7 @@ jobs:
           } > out/VERSIONS.txt
           cat out/VERSIONS.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: epdfinfo-windows-x86_64
           path: out
