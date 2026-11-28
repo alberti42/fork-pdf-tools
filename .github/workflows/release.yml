@@ -90,6 +90,8 @@ jobs:
             -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: \
             -k "$keychain_password" "$keychain" >/dev/null
+          # Add it to the search list; the existing keychains are words.
+          # shellcheck disable=SC2046
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm "$RUNNER_TEMP/certificate.p12"
           identity=$(security find-identity -v -p codesigning "$keychain" \

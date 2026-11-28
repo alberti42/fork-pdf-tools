@@ -11,9 +11,9 @@ name: Static epdfinfo
 # and notarized by release.yml.  Windows: built with MSYS2 UCRT64, with
 # the DLLs it needs in its directory, uploaded as that directory.  The
 # libraries built from source are
-# cached under the latest poppler version and the hash of the build
-# script: a run builds them again only when poppler has a new release or
-# the script changed.
+# cached under the latest poppler version and the hash of
+# server/static/deps-linux or deps-macos: a run builds them again only
+# when poppler has a new release or that file changed.
 
 on:
   workflow_call:
@@ -54,7 +54,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: static-deps
-          key: static-linux-${{ matrix.arch }}-poppler-${{ steps.poppler.outputs.version }}-${{ hashFiles('server/static/build-linux') }}
+          key: static-linux-${{ matrix.arch }}-poppler-${{ steps.poppler.outputs.version }}-${{ hashFiles('server/static/deps-linux') }}
 
       - name: Build the libraries
         if: steps.cache.outputs.cache-hit != 'true'
@@ -128,7 +128,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: static-deps
-          key: static-macos-${{ matrix.arch }}-poppler-${{ steps.poppler.outputs.version }}-${{ hashFiles('server/static/build-macos') }}
+          key: static-macos-${{ matrix.arch }}-poppler-${{ steps.poppler.outputs.version }}-${{ hashFiles('server/static/deps-macos') }}
 
       - name: Build the libraries
         if: steps.cache.outputs.cache-hit != 'true'
