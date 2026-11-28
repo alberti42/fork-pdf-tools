@@ -1,4 +1,8 @@
 -*- org -*-
+* Version 2.0.1
+** Fixes
+- ~pdf-tools-download-epdfinfo~, and the download in =M-x pdf-tools-install=, install the program on macOS and Windows; in 2.0.0 they failed with "epdfinfo-2.0.0-macos-universal.zip has no epdfinfo", and =M-x pdf-tools-install= built the program instead.
+
 * Version 2.0.0
 ** Continuous scrolling is how pdf-view-mode shows a document
 - ~pdf-view-mode~ scrolls continuously, as ~pdf-view-roll-minor-mode~ did in 1.3.0: pages follow each other in the window.

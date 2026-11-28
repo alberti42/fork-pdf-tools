@@ -84,6 +84,16 @@ version the Version: header of pdf-tools.el says."
           (system-configuration configuration))
       (should (equal asset (pdf-tools--epdfinfo-asset "9.9.9"))))))
 
+(ert-deftest pdf-tools-asset-directory ()
+  "Each archive of a release unpacks into a directory named after it."
+  (require 'pdf-tools)
+  (dolist (name '("epdfinfo-2.0.0-linux-x86_64"
+                  "epdfinfo-2.0.0-linux-arm64"
+                  "epdfinfo-2.0.0-macos-universal"
+                  "epdfinfo-2.0.0-windows-x86_64"))
+    (should (equal name (pdf-tools--asset-directory (concat name ".tar.gz"))))
+    (should (equal name (pdf-tools--asset-directory (concat name ".zip"))))))
+
 (defmacro pdf-tools-test-with-fake-release (spec &rest body)
   "Run BODY with a release of pdf-tools served from a temporary directory.
 SPEC is (DIR ASSET).  The release has ASSET, for Linux on x86_64,

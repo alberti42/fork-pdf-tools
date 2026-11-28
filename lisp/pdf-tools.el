@@ -435,6 +435,11 @@ published yet"
     (insert-file-contents-literally file)
     (secure-hash 'sha256 (current-buffer))))
 
+(defun pdf-tools--asset-directory (asset)
+  "Return the directory that the archive ASSET unpacks into.
+It is the name of ASSET without .tar.gz or .zip."
+  (replace-regexp-in-string "\\.\\(?:tar\\.gz\\|zip\\)\\'" "" asset))
+
 (defun pdf-tools-download-epdfinfo (&optional target-directory)
   "Download the ready-made epdfinfo of this version of PDF Tools.
 
@@ -486,9 +491,7 @@ build it with M-x pdf-tools-install"
                                       "-xf" archive "-C" temp))
             (error "Could not unpack %s with tar" asset))
           (let ((unpacked (expand-file-name
-                           (file-name-sans-extension
-                            (file-name-sans-extension asset))
-                           temp)))
+                           (pdf-tools--asset-directory asset) temp)))
             (unless (file-exists-p (expand-file-name executable unpacked))
               (error "%s has no %s" asset executable))
             (make-directory target-directory t)
