@@ -42,6 +42,11 @@
 (package-initialize)
 (package-install-file pdf-tools-package)
 
+;; No auto-save files: tests that annotate test/test.pdf would write
+;; test/#test.pdf.annotations.eld#, and every later test that opens
+;; test.pdf would warn about it.  The tests of the auto-save bind it.
+(setq auto-save-default nil)
+
 ;; FIXME: Move functions to new, loadable file.
 ;; Fake skipped as accepted failures if skip-unless is not available.
 (unless (fboundp 'ert--skip-unless)
