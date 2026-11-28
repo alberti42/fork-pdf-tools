@@ -117,9 +117,12 @@ deps() {
                 -Dcache-dir=~/Library/Caches/fontconfig
     meson_build "$(fetch "https://cairographics.org/releases/pixman-$PIXMAN.tar.xz" "$PIXMAN_SHA256")" \
                 -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled
+    # libintl from glib's wrap file, always: on an Intel Mac the compiler
+    # also searches /usr/local, where Homebrew's libintl.dylib is.
     meson_build "$(fetch "https://download.gnome.org/sources/glib/${GLIB%.*}/glib-$GLIB.tar.xz" "$GLIB_SHA256")" \
                 -Dtests=false -Dintrospection=disabled -Dnls=disabled -Dman-pages=disabled \
-                -Ddocumentation=false -Dsysprof=disabled -Dlibelf=disabled
+                -Ddocumentation=false -Dsysprof=disabled -Dlibelf=disabled \
+                --force-fallback-for=intl
     meson_build "$(fetch "https://github.com/harfbuzz/harfbuzz/releases/download/$HARFBUZZ/harfbuzz-$HARFBUZZ.tar.xz" "$HARFBUZZ_SHA256")" \
                 -Dtests=disabled -Ddocs=disabled -Dutilities=disabled -Dcairo=disabled \
                 -Dicu=disabled -Dgraphite2=disabled -Dcoretext=disabled -Dglib=disabled \
