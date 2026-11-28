@@ -121,6 +121,20 @@ epdfinfo() {
         ldd "$OUT/epdfinfo"
         exit 1
     fi
+    # The versions of the libraries it contains, for THIRD-PARTY.txt.
+    {
+        echo "Built from source:"
+        echo "  poppler $(cat "$PREFIX/poppler-version")"
+        echo "  cairo $CAIRO_VERSION"
+        echo "  openjpeg $OPENJPEG_VERSION"
+        echo "From Alpine Linux $(cat /etc/alpine-release):"
+        # The static libraries; those of libstdc++ and libffi are in
+        # their -dev packages.
+        apk info -v 2>/dev/null \
+            | grep -E -- '-static-|^libstdc\+\+-dev-|^libffi-dev-' \
+            | sed 's/^/  /'
+        echo "  musl $(apk info -v 2>/dev/null | sed -n 's/^musl-\([0-9].*\)/\1/p')"
+    } > "$OUT/VERSIONS.txt"
     echo "Built a static epdfinfo with poppler $(cat "$PREFIX/poppler-version")"
 }
 

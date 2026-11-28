@@ -88,7 +88,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: epdfinfo-linux-${{ matrix.arch }}
-          path: out/epdfinfo
+          path: |
+            out/epdfinfo
+            out/VERSIONS.txt
 
   macos:
     name: macOS ${{ matrix.arch }}
@@ -150,7 +152,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: epdfinfo-macos-${{ matrix.arch }}
-          path: out/epdfinfo
+          path: |
+            out/epdfinfo
+            out/VERSIONS.txt
 
   windows:
     name: Windows x86_64
@@ -180,7 +184,19 @@ jobs:
           dir="$GITHUB_WORKSPACE/out/epdfinfo"
           PATH="$dir:/usr/bin" test/smoke-test "$dir/epdfinfo.exe" ../test/test.pdf
 
+      # The MSYS2 package of each DLL, with its version, for
+      # THIRD-PARTY.txt.
+      - name: Versions
+        run: |
+          {
+            echo "From MSYS2 UCRT64:"
+            for dll in out/epdfinfo/*.dll; do
+              pacman -Qqo "/ucrt64/bin/$(basename "$dll")"
+            done | sort -u | xargs pacman -Q | sed 's/^/  /'
+          } > out/VERSIONS.txt
+          cat out/VERSIONS.txt
+
       - uses: actions/upload-artifact@v4
         with:
           name: epdfinfo-windows-x86_64
-          path: out/epdfinfo
+          path: out

@@ -170,6 +170,15 @@ epdfinfo() {
         echo "epdfinfo loads a library macOS does not have (above)"
         exit 1
     fi
+    # The versions of the libraries it contains, for THIRD-PARTY.txt.
+    {
+        echo "Built from source:"
+        echo "  poppler $(cat "$PREFIX/poppler-version")"
+        sed -n 's/^\([A-Z0-9]*\)=\([0-9][0-9.]*\)$/  \1 \2/p' "$0" \
+            | tr '[:upper:]' '[:lower:]'
+        echo "  proxy-libintl, from glib's wrap file"
+        echo "From macOS: libc++, zlib, bzip2, expat, iconv"
+    } > "$OUT/VERSIONS.txt"
     otool -L "$OUT/epdfinfo"
     echo "Built epdfinfo with poppler $(cat "$PREFIX/poppler-version"), for macOS $MACOSX_DEPLOYMENT_TARGET and later"
 }

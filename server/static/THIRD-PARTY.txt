@@ -1,0 +1,45 @@
+epdfinfo, the server of pdf-tools, is free software under the GNU
+General Public License, version 3 or later (COPYING).  It contains the
+SyncTeX parser, under the license in COPYING.SYNCTEX.
+
+This program also contains the libraries below, linked into it, or on
+Windows in the DLLs next to it.  VERSIONS.txt gives the version of
+each.  Their sources are at the addresses given; the source of
+pdf-tools, with the scripts that built this program
+(server/static/build-linux, server/static/build-macos), is at
+https://github.com/alberti42/fork-pdf-tools.
+
+Library          License                      Source
+---------------  ---------------------------  -----------------------------------------------
+poppler          GPL-2.0-or-later             https://poppler.freedesktop.org
+cairo            LGPL-2.1 or MPL-1.1          https://cairographics.org
+pixman           MIT                          https://cairographics.org
+glib             LGPL-2.1-or-later            https://gitlab.gnome.org/GNOME/glib
+libffi           MIT                          https://github.com/libffi/libffi
+pcre2            BSD-3-Clause                 https://github.com/PCRE2Project/pcre2
+proxy-libintl    LGPL-2.1-or-later            https://github.com/frida/proxy-libintl
+freetype         FreeType License (FTL)       https://freetype.org
+fontconfig       MIT                          https://www.freedesktop.org/wiki/Software/fontconfig
+expat            MIT                          https://libexpat.github.io
+harfbuzz         MIT                          https://github.com/harfbuzz/harfbuzz
+graphite2        LGPL-2.1-or-later or MPL     https://github.com/silnrsi/graphite
+libpng           libpng-2.0                   http://www.libpng.org/pub/png/libpng.html
+zlib             Zlib                         https://zlib.net
+bzip2            bzip2-1.0.6                  https://sourceware.org/bzip2
+brotli           MIT                          https://github.com/google/brotli
+libjpeg-turbo    IJG and BSD-3-Clause         https://libjpeg-turbo.org
+openjpeg         BSD-2-Clause                 https://www.openjpeg.org
+lcms2            MIT                          https://www.littlecms.com
+util-linux       LGPL-2.1-or-later            https://github.com/util-linux/util-linux
+  (libmount, libblkid)
+libeconf         MIT                          https://github.com/openSUSE/libeconf
+gettext          LGPL-2.1-or-later            https://www.gnu.org/software/gettext
+  (libintl)
+musl             MIT                          https://musl.libc.org
+libstdc++,       GPL-3.0 with the GCC         https://gcc.gnu.org
+  libgcc         Runtime Library Exception
+
+Not every library is in every program: on Linux, the C library is musl
+and the C++ library libstdc++; on macOS, zlib, bzip2, expat, iconv and
+the C++ library are macOS's own, not contained in the program; on
+Windows, the DLLs are those of MSYS2's packages named in VERSIONS.txt.

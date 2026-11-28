@@ -5,11 +5,20 @@ name: Release
 #
 #   gh workflow run release.yml -f version=VERSION --ref merged
 #
+# The files: the source archive, and an epdfinfo for Linux (x86_64 and
+# arm64, static), macOS (universal, signed and notarized) and Windows
+# (with its DLLs), from static-epdfinfo.yml.  Each program comes with
+# COPYING, COPYING.SYNCTEX, THIRD-PARTY.txt, which names the libraries
+# it contains with their licenses, and VERSIONS.txt, their versions.
+#
 # The draft is for review: GitHub creates its tag vVERSION, on the commit
 # the workflow ran on, only when the draft is published.  A user checks a
 # downloaded file with
 #
 #   gh attestation verify FILE -R alberti42/fork-pdf-tools
+#
+# Signing and notarizing use the secrets of the environment `release',
+# which only runs from the branch `merged' may use.
 
 on:
   workflow_dispatch:
@@ -22,19 +31,14 @@ permissions:
   contents: read
 
 jobs:
-  source:
-    name: Source archive
+  check:
+    name: Check the version
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
     env:
       VERSION: ${{ inputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
       - name: Check the version
         run: |
           grep -qx ";; Version: $VERSION" lisp/pdf-tools.el || {
@@ -46,77 +50,88 @@ jobs:
             exit 1
           }
 
-      - name: Archive the source
-        run: |
-          git archive --prefix="pdf-tools-$VERSION/" \
-            -o "pdf-tools-$VERSION.tar.gz" HEAD
+  programs:
+    needs: check
+    uses: ./.github/workflows/static-epdfinfo.yml
 
-      - name: Attest the archive
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: pdf-tools-${{ inputs.version }}.tar.gz
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: source
-          path: pdf-tools-${{ inputs.version }}.tar.gz
-
-  windows:
-    name: Windows epdfinfo
-    runs-on: windows-latest
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    defaults:
-      run:
-        shell: msys2 {0}
+  macos:
+    name: Sign and notarize the macOS program
+    needs: programs
+    runs-on: macos-latest
+    environment: release
     env:
       VERSION: ${{ inputs.version }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup MSYS2
-        uses: msys2/setup-msys2@v2
+      - uses: actions/download-artifact@v4
         with:
-          msystem: UCRT64
-          update: true
-          install: zip
+          pattern: epdfinfo-macos-*
 
-      # autobuild -i puts epdfinfo.exe in the directory with the DLLs it
-      # needs, so it runs without MSYS2.
-      - name: Build
-        working-directory: server
-        run: ./autobuild -i "$GITHUB_WORKSPACE/epdfinfo-$VERSION-windows-x86_64"
-
-      - name: Smoke test, without MSYS2 on the PATH
-        working-directory: server
+      # One program for both architectures, signed and notarized once.
+      - name: Join arm64 and x86_64
         run: |
-          dir="$GITHUB_WORKSPACE/epdfinfo-$VERSION-windows-x86_64"
-          PATH="$dir:/usr/bin" test/smoke-test "$dir/epdfinfo.exe"
+          mkdir -p universal
+          lipo -create epdfinfo-macos-arm64/epdfinfo \
+               epdfinfo-macos-x86_64/epdfinfo -output universal/epdfinfo
+          chmod +x universal/epdfinfo
+          lipo -info universal/epdfinfo
 
-      - name: Zip
+      - name: Sign
+        env:
+          CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
         run: |
-          zip -r "epdfinfo-$VERSION-windows-x86_64.zip" \
-            "epdfinfo-$VERSION-windows-x86_64"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(uuidgen)
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: \
+            -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+          identity=$(security find-identity -v -p codesigning "$keychain" \
+            | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -n 1)
+          test -n "$identity"
+          # The hardened runtime and a secure timestamp, which
+          # notarization requires; the signature stays valid after the
+          # certificate expires.
+          codesign --force --options runtime --timestamp \
+            --identifier org.pdf-tools.epdfinfo \
+            --sign "$identity" universal/epdfinfo
+          codesign --verify --strict --verbose=2 universal/epdfinfo
 
-      - name: Attest the zip
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: epdfinfo-${{ inputs.version }}-windows-x86_64.zip
+      - name: Notarize
+        env:
+          APPLE_ID: ${{ secrets.NOTARIZATION_APPLE_ID }}
+          TEAM_ID: ${{ secrets.NOTARIZATION_TEAM_ID }}
+          PASSWORD: ${{ secrets.NOTARIZATION_PASSWORD }}
+        run: |
+          ditto -c -k universal/epdfinfo "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" \
+            --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$PASSWORD" \
+            --wait --timeout 30m | tee "$RUNNER_TEMP/notary.log"
+          grep -q 'status: Accepted' "$RUNNER_TEMP/notary.log"
+
+      - name: Remove the keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
       - uses: actions/upload-artifact@v4
         with:
-          name: windows
-          path: epdfinfo-${{ inputs.version }}-windows-x86_64.zip
+          name: epdfinfo-macos-universal
+          path: universal/epdfinfo
 
   release:
-    name: Draft release
-    needs: [source, windows]
+    name: Attest and draft the release
+    needs: [programs, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -126,8 +141,43 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          path: files
-          merge-multiple: true
+          path: artifacts
+
+      # Each program in a directory with the licenses; the Linux ones
+      # keep their mode in a tar archive.
+      - name: Package
+        run: |
+          mkdir dist
+          git archive --prefix="pdf-tools-$VERSION/" \
+            -o "dist/pdf-tools-$VERSION.tar.gz" HEAD
+          package() {
+            name=$1; shift
+            mkdir -p "pkg/$name"
+            cp -R "$@" "pkg/$name/"
+            cp COPYING COPYING.SYNCTEX server/static/THIRD-PARTY.txt "pkg/$name/"
+          }
+          for arch in x86_64 arm64; do
+            name="epdfinfo-$VERSION-linux-$arch"
+            package "$name" "artifacts/epdfinfo-linux-$arch/epdfinfo" \
+                    "artifacts/epdfinfo-linux-$arch/VERSIONS.txt"
+            chmod +x "pkg/$name/epdfinfo"
+            tar -C pkg -czf "dist/$name.tar.gz" "$name"
+          done
+          name="epdfinfo-$VERSION-macos-universal"
+          package "$name" artifacts/epdfinfo-macos-universal/epdfinfo \
+                  artifacts/epdfinfo-macos-arm64/VERSIONS.txt
+          chmod +x "pkg/$name/epdfinfo"
+          (cd pkg && zip -qry "../dist/$name.zip" "$name")
+          name="epdfinfo-$VERSION-windows-x86_64"
+          package "$name" artifacts/epdfinfo-windows-x86_64/epdfinfo/. \
+                  artifacts/epdfinfo-windows-x86_64/VERSIONS.txt
+          (cd pkg && zip -qr "../dist/$name.zip" "$name")
+          ls -l dist
+
+      - name: Attest
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
 
       # The NEWS section of the version, from Org to Markdown: headings,
       # nested items, and ~code~ and =verbatim=.
@@ -147,17 +197,24 @@ jobs:
           ### Files
 
           - \`pdf-tools-$VERSION.tar.gz\`: the source of this release.
-          - \`epdfinfo-$VERSION-windows-x86_64.zip\`: the epdfinfo server for
-            Windows, with the DLLs it needs, built with MSYS2 UCRT64.
+          - \`epdfinfo-$VERSION-linux-x86_64.tar.gz\`, \`-linux-arm64.tar.gz\`:
+            the epdfinfo server for Linux, static: it runs on any
+            distribution, without poppler installed.
+          - \`epdfinfo-$VERSION-macos-universal.zip\`: for macOS 12 and
+            later, on Apple silicon and Intel, signed and notarized.
+          - \`epdfinfo-$VERSION-windows-x86_64.zip\`: for Windows, with the
+            DLLs it needs.
 
-          GitHub attests where both were built.  To check a file:
+          Each epdfinfo contains poppler and the libraries named in
+          THIRD-PARTY.txt.  To use one, set \`pdf-info-epdfinfo-program\`
+          to it.  GitHub attests where every file was built:
 
               gh attestation verify FILE -R ${{ github.repository }}
           EOF
 
       - name: Create the draft release
         run: |
-          gh release create "v$VERSION" files/* \
+          gh release create "v$VERSION" dist/* \
             --draft \
             --target "$GITHUB_SHA" \
             --title "pdf-tools $VERSION" \
