@@ -440,6 +440,26 @@ published yet"
 It is the name of ASSET without .tar.gz or .zip."
   (replace-regexp-in-string "\\.\\(?:tar\\.gz\\|zip\\)\\'" "" asset))
 
+(defun pdf-tools--replace-file (file directory)
+  "Copy FILE into DIRECTORY, replacing the file of the same name there.
+
+FILE is copied to a temporary name in DIRECTORY, which is then renamed
+to FILE's name.  The old file is not written over: a server still
+running its program keeps it until it exits.  On macOS, a program
+written over in place while it runs is killed when run again (\"Killed:
+9\"), until the old process exits."
+  (let ((temp (make-temp-file (expand-file-name ".pdf-tools-" directory)))
+        (renamed nil))
+    (unwind-protect
+        (progn
+          (copy-file file temp t)
+          (rename-file temp (expand-file-name (file-name-nondirectory file)
+                                              directory)
+                       t)
+          (setq renamed t))
+      (unless renamed
+        (ignore-errors (delete-file temp))))))
+
 (defun pdf-tools-download-epdfinfo (&optional target-directory)
   "Download the ready-made epdfinfo of this version of PDF Tools.
 
@@ -496,7 +516,7 @@ build it with M-x pdf-tools-install"
               (error "%s has no %s" asset executable))
             (make-directory target-directory t)
             (dolist (file (directory-files unpacked t "\\`[^.]"))
-              (copy-file file target-directory t))
+              (pdf-tools--replace-file file target-directory))
             (let ((program (expand-file-name executable target-directory)))
               (set-file-modes program #o755)
               (message "Downloading %s...done" asset)
