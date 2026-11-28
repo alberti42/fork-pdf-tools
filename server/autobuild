@@ -218,12 +218,21 @@ os_centos() {
     else
         PKGARGS=install
     fi
+    PKGCONFIG=pkgconfig
+    VERSION=$(source_var /etc/os-release VERSION_ID)
+    if [ -n "$VERSION" ] && [ "${VERSION%%.*}" -ge 9 ]; then
+        # poppler's development files are in the CRB repository, which is
+        # not enabled by default; enable it for this command only.
+        PKGCMD=dnf
+        PKGARGS="install --enablerepo=crb"
+        PKGCONFIG=pkgconf-pkg-config
+    fi
     PACKAGES="autoconf
               automake
               gcc
               libpng-devel
               make
-              pkgconfig
+              $PKGCONFIG
               poppler-devel
               poppler-glib-devel
               zlib-devel"
@@ -248,7 +257,11 @@ os_netbsd() {
     fi
     PKGCMD=pkgin
     PKGARGS=install
-    PACKAGES="autoconf automake poppler-glib png pkgconf"
+    # pkgsrc's poppler has the glib library; poppler-glib is gone.  Its
+    # binary package needs the X11 libraries of the xbase set, and
+    # building against it the pkg-config files of the xcomp set.
+    PACKAGES="autoconf automake poppler png pkgconf"
+    export PKG_CONFIG_PATH="${PKG_CONFIG_PATH}:/usr/X11R7/lib/pkgconfig"
     return 0
 }
 
@@ -258,10 +271,12 @@ os_openbsd() {
         return 1
     fi
     PKGCMD=pkg_add
-    PKGARGS="-uU"
-    PACKAGES="autoconf%2.69 automake%1.15 poppler poppler-utils png"
-    export AUTOCONF_VERSION=2.69
-    export AUTOMAKE_VERSION=1.15
+    # -I: install without questions.  -u would only update installed
+    # packages.
+    PKGARGS="-I"
+    PACKAGES="autoconf%2.72 automake%1.16 poppler png"
+    export AUTOCONF_VERSION=2.72
+    export AUTOMAKE_VERSION=1.16
     return 0
 }
 
@@ -367,6 +382,17 @@ os_msys2() {
                       mingw-w64-ucrt-x86_64-pkgconf
                       mingw-w64-ucrt-x86_64-openssl
                       mingw-w64-ucrt-x86_64-zlib" ;;
+        CLANG64)
+            PACKAGES="base-devel
+                      autoconf
+                      automake
+                      mingw-w64-clang-x86_64-libpng
+                      mingw-w64-clang-x86_64-poppler
+                      mingw-w64-clang-x86_64-imagemagick
+                      mingw-w64-clang-x86_64-toolchain
+                      mingw-w64-clang-x86_64-pkgconf
+                      mingw-w64-clang-x86_64-openssl
+                      mingw-w64-clang-x86_64-zlib" ;;
         MSYS)
             case $(uname -m) in
                 x86_64)
@@ -425,7 +451,7 @@ os_nixos() {
     if [ -n "$DRY_RUN" ]; then
         return 0
     fi
-    if ! nix-instantiate --eval -E "<nixpkgs>" &>/dev/null; then
+    if ! nix-instantiate --eval -E "<nixpkgs>" >/dev/null 2>&1; then
       echo "File 'nixpkgs' was not found in the Nix path. Using NixOS/nixpkgs"
       NIX_PATH="nixpkgs=https://github.com/nixos/nixpkgs/archive/master.tar.gz:$NIX_PATH"
     fi
@@ -467,6 +493,7 @@ os_void() {
     fi
     PACKAGES="autoconf
               automake
+              gcc
               libpng-devel
               poppler-devel
               poppler-glib-devel
@@ -493,6 +520,7 @@ os_opensuse() {
     PACKAGES="make
               automake
               autoconf
+              gawk
               gcc
               libpng16-devel
               libpng16-compat-devel
@@ -502,7 +530,7 @@ os_opensuse() {
               glib2-devel
               pkgconf"
     PKGCMD=zypper
-    PKGARGS="install"
+    PKGARGS="--non-interactive install"
     return 0
 }
 
@@ -631,7 +659,10 @@ if [ -n "$PKGCMD" ];then
             exec_privileged $PKGCMD $PKGARGS $PACKAGES
         else
             $PKGCMD $PKGARGS $PACKAGES
-        fi
+        fi || {
+            echo "Installing the packages failed: $PKGCMD $PKGARGS $PACKAGES"
+            exit_fail
+        }
     fi
     echo
 fi

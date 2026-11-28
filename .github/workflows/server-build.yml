@@ -1,0 +1,193 @@
+name: Build epdfinfo
+
+# Build the epdfinfo server with server/autobuild, as M-x pdf-tools-install
+# does, on the systems autobuild knows, and run server/test/smoke-test.
+# No Emacs: test.yml runs the Lisp tests.
+#
+# autobuild asks before installing packages on several systems; a user
+# answers in the compilation buffer, here `yes' does.  A fresh container
+# also has no package lists yet, so each job reads them first.
+
+on:
+  push:
+    branches: [merged, 'ci/**']
+    paths:
+      - 'server/**'
+      - '.github/workflows/server-build.yml'
+  schedule:
+    # Every Monday: a distribution's update can break the build without
+    # any change here.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian 12
+            image: debian:12
+            prepare: apt-get update
+          - name: Debian 13
+            image: debian:13
+            prepare: apt-get update
+          - name: Ubuntu 22.04
+            image: ubuntu:22.04
+            prepare: apt-get update
+          - name: Fedora
+            image: fedora:latest
+            prepare: 'true'
+          - name: CentOS Stream 9
+            image: quay.io/centos/centos:stream9
+            # dnf will not import a key unattended; a user answers it.
+            prepare: rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-centosofficial
+          - name: Arch
+            image: archlinux:latest
+            prepare: pacman -Sy --noconfirm
+          - name: openSUSE Tumbleweed
+            image: opensuse/tumbleweed:latest
+            prepare: zypper --non-interactive refresh
+          - name: Alpine
+            image: alpine:latest
+            prepare: apk update
+          - name: Void
+            image: ghcr.io/void-linux/void-glibc-full:latest
+            prepare: xbps-install -Syu xbps
+          - name: NixOS
+            image: nixos/nix:latest
+            # The image has no sed, which autobuild needs, unlike NixOS.
+            prepare: nix --extra-experimental-features "nix-command flakes" profile install nixpkgs#gnused
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # A container job would run the actions inside the container, and
+      # JavaScript actions do not run on musl, i.e. Alpine.  So the
+      # container is started here, on the checkout.
+      - name: Build and test in ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src/server "${{ matrix.image }}" \
+            sh -c '${{ matrix.prepare }} && yes | ./autobuild && test/smoke-test'
+
+  linux-arm64:
+    name: Ubuntu 24.04 arm64
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Build
+        working-directory: server
+        run: |
+          sudo apt-get update
+          yes | ./autobuild
+      - name: Smoke test
+        working-directory: server
+        run: test/smoke-test
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+          - arch: x86_64
+            runner: macos-15-intel
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Build
+        working-directory: server
+        run: ./autobuild
+      - name: Smoke test
+        working-directory: server
+        run: test/smoke-test
+
+  windows:
+    name: Windows ${{ matrix.msystem }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        msystem: [UCRT64, MINGW64, CLANG64]
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          # MSYS2 deprecated MINGW64; autobuild still supports it, and the
+          # job checks that it builds until MSYS2 stops updating it.
+          suppress-deprecation-warnings: msystem-mingw64
+      - name: Build
+        working-directory: server
+        run: ./autobuild
+      - name: Smoke test
+        working-directory: server
+        run: test/smoke-test
+
+  bsd:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: FreeBSD
+            os: freebsd
+          - name: NetBSD
+            os: netbsd
+          - name: OpenBSD
+            os: openbsd
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Build and test in a ${{ matrix.name }} VM
+        if: matrix.os == 'freebsd'
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          run: |
+            cd server
+            ASSUME_ALWAYS_YES=yes ./autobuild && test/smoke-test
+      - name: Build and test in a ${{ matrix.name }} VM
+        if: matrix.os == 'netbsd'
+        uses: vmactions/netbsd-vm@v1
+        with:
+          usesh: true
+          # autobuild installs with pkgin, which NetBSD does not install
+          # by default.  The binary poppler package needs the X11
+          # libraries of the xbase set, and building against it the
+          # pkg-config files of the xcomp set, which a desktop install has.
+          prepare: |
+            pkg_add pkgin
+            for set in xbase xcomp; do
+              ftp -o /tmp/$set.tar.xz "https://cdn.netbsd.org/pub/NetBSD/NetBSD-$(uname -r)/$(uname -m)/binary/sets/$set.tar.xz"
+              tar -xJpf /tmp/$set.tar.xz -C /
+            done
+          run: |
+            cd server
+            yes | ./autobuild && test/smoke-test
+      - name: Build and test in a ${{ matrix.name }} VM
+        if: matrix.os == 'openbsd'
+        uses: vmactions/openbsd-vm@v1
+        with:
+          # The newest release can come before its packages.
+          release: '7.8'
+          usesh: true
+          run: |
+            cd server
+            yes | ./autobuild && test/smoke-test
