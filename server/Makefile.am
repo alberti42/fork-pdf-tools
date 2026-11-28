@@ -26,12 +26,10 @@ SYNCTEX_FILES = synctex_parser.c		\
 		synctex_parser_advanced.h
 
 
-check-local:
-	@if $(MAKE) --version 2>&1 | grep -q GNU; then \
-		cd test && $(MAKE) $(AM_MAKEFLAGS); \
-	else \
-		echo "Skipping tests in server/test (requires GNU make)"; \
-	fi
+# Check that the program runs: see test/smoke-test.  CI builds it on
+# the systems autobuild knows (.github/workflows/server-build.yml).
+check-local: epdfinfo$(EXEEXT)
+	$(srcdir)/test/smoke-test ./epdfinfo $(srcdir)/../test/test.pdf
 
 synctex-pull:
 	@if [ -n "$$(git status --porcelain)" ]; then \

@@ -80,7 +80,6 @@ From the table of contents on, this file is the upstream README.
   - [[#turn-on-debug-mode][Turn on debug mode]]
   - [[#run-emacs-lisp-tests-locally][Run Emacs lisp tests locally]]
   - [[#run-server-compilation-tests-locally][Run server compilation tests locally]]
-  - [[#add-a-dockerfile-to-automate-server-compilation-testing][Add a Dockerfile to automate server compilation testing]]
   - [[#issue-template-for-bug-reports][Issue Template for Bug Reports]]
     - [[#describe-the-bug][Describe the bug]]
     - [[#steps-to-reproduce-the-behaviour][Steps To Reproduce the behaviour:]]
@@ -568,20 +567,9 @@ The tests are written in ERT, which is the built-in testing system in Emacs. How
 :CREATED:  [2022-07-20 Wed 16:42]
 :ID:       5327945D-9D92-4462-8172-7237DEF4C359
 :END:
-You can go to the ~pdf-tools~ folder and run ~make server-test~ to check if the changes you have made to the server code break compilation on any of the supported operating systems.
+You can go to the ~pdf-tools~ folder and run ~make server-test~ to check that the ~epdfinfo~ program you built runs: ~server/test/smoke-test~ asks it for its version, opens a PDF, renders a page, adds an annotation and saves.
 
-The tests build ~Podman~ images for all supported operating systems, so you will have to install ~Podman~ first, if you don't have already. You can install ~Podman~ by following the instructions on their site at https://podman.io/getting-started/installation
-
-Podman is compatible with Docker, so if you already have ~docker~ installed, you should be able to ~alias podman=docker~ on your shell and run the tests, without having to install Docker. (Note: I have not tested this)
-
-** Add a Dockerfile to automate server compilation testing
-:PROPERTIES:
-:CREATED:  [2022-07-20 Wed 16:52]
-:ID:       A401543C-308B-4175-8212-5B78CD6C8389
-:END:
-The ~server/test/docker~ folder contains Dockerfile templates used for testing that the ~epdfinfo~ server compiles correctly on various operating systems ([[id:5327945D-9D92-4462-8172-7237DEF4C359][more details here]]).
-
-To see the list of operating systems where compilation testing is supported, run ~make server-test-supported~. To see the list of operating systems where testing is unsupported, run ~make server-test-unsupported~. To add support, look into the ~server/test/docker/templates~ folder (~ubuntu~ files are a good example to refer to)
+To check that the server builds on other systems, the CI workflow ~.github/workflows/server-build.yml~ runs ~server/autobuild~ and the smoke test on Debian, Ubuntu, Fedora, CentOS Stream, Arch, openSUSE, Alpine, Void, NixOS, macOS, Windows (MSYS2), FreeBSD, NetBSD and OpenBSD.  It runs when the server changes, every Monday, and when started by hand from the Actions tab of the repository.
 
 ** Issue Template for Bug Reports
 :PROPERTIES:

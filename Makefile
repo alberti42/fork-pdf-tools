@@ -41,11 +41,8 @@ test: all
 
 check: test
 
-# Run the autobuild script tests in docker
-test-autobuild: server-test
-
 # Run all tests
-test-all: test test-autobuild
+test-all: test server-test
 
 # Init cask
 .cask/$(emacs_version):
@@ -102,12 +99,6 @@ server-clean:
 
 server-distclean:
 	! [ -f server/Makefile ] || $(MAKE) -C server distclean
-
-server-test-supported: server/test/Makefile
-	$(MAKE) -C server/test print
-
-server-test-unsupported: server/test/Makefile
-	$(MAKE) -C server/test print-failing
 
 $(PKG)-autoloads.el: lisp/*.el
 	@printf " Creating $@\n"
