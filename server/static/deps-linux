@@ -1,0 +1,86 @@
+# Sourced by build-linux: what determines the libraries epdfinfo is
+# linked against, and how they are built.  CI caches the libraries under
+# the hash of this file and poppler's version, so a change here builds
+# them again, and a change to build-linux does not.
+
+PREFIX=${PREFIX:-/opt/epdfinfo-static}
+OUT=${OUT:-$PWD/static/out}
+SRC=${SRC:-/tmp/epdfinfo-static-src}
+JOBS=$(nproc 2>/dev/null || echo 2)
+
+OPENJPEG_VERSION=2.5.4
+OPENJPEG_SHA256=a695fbe19c0165f295a8531b1e4e855cd94d0875d2f88ec4b61080677e27188a
+CAIRO_VERSION=1.18.6
+CAIRO_SHA256=1c767308174337a74694da0f3ec069c271452163a1ef4540964c50c301f157d4
+
+packages() {
+    apk add --no-cache \
+        build-base cmake ninja meson pkgconf autoconf automake curl xz \
+        glib-dev glib-static libffi-dev pcre2-static util-linux-static \
+        zlib-dev zlib-static libpng-dev libpng-static \
+        freetype-dev freetype-static fontconfig-dev fontconfig-static \
+        expat-dev expat-static brotli-static bzip2-static \
+        pixman-dev pixman-static libjpeg-turbo-dev libjpeg-turbo-static \
+        lcms2-dev lcms2-static harfbuzz-dev harfbuzz-static graphite2-static \
+        libeconf-dev libeconf-static
+}
+
+# Print the latest poppler version, from its list of releases.
+latest_poppler() {
+    curl -fsSL https://poppler.freedesktop.org/releases.html \
+        | grep -o 'poppler-[0-9]*\.[0-9]*\.[0-9]*\.tar\.xz' \
+        | head -n 1 | sed 's/^poppler-//; s/\.tar\.xz$//'
+}
+
+# fetch URL FILE [SHA256]: download, and check the checksum if given.
+fetch() {
+    curl -fsSL -o "$2" "$1"
+    if [ -n "${3:-}" ]; then
+        echo "$3  $2" | sha256sum -c -
+    fi
+}
+
+deps() {
+    packages
+    POPPLER_VERSION=${POPPLER_VERSION:-$(latest_poppler)}
+    echo "Building poppler $POPPLER_VERSION, cairo $CAIRO_VERSION, openjpeg $OPENJPEG_VERSION"
+    mkdir -p "$SRC" "$PREFIX"
+    cd "$SRC"
+    export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+
+    fetch "https://github.com/uclouvain/openjpeg/archive/refs/tags/v$OPENJPEG_VERSION.tar.gz" \
+          openjpeg.tar.gz "$OPENJPEG_SHA256"
+    tar xzf openjpeg.tar.gz
+    cmake -S "openjpeg-$OPENJPEG_VERSION" -B openjpeg-build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+          -DBUILD_SHARED_LIBS=OFF -DBUILD_CODEC=OFF
+    ninja -C openjpeg-build -j "$JOBS" install
+
+    fetch "https://cairographics.org/releases/cairo-$CAIRO_VERSION.tar.xz" \
+          cairo.tar.xz "$CAIRO_SHA256"
+    tar xJf cairo.tar.xz
+    meson setup cairo-build "cairo-$CAIRO_VERSION" --prefix="$PREFIX" \
+          --libdir=lib --buildtype=release --default-library=static \
+          -Dxlib=disabled -Dxcb=disabled -Dquartz=disabled \
+          -Dtests=disabled -Dspectre=disabled -Dsymbol-lookup=disabled \
+          -Dglib=enabled
+    ninja -C cairo-build -j "$JOBS" install
+
+    fetch "https://poppler.freedesktop.org/poppler-$POPPLER_VERSION.tar.xz" \
+          poppler.tar.xz
+    tar xJf poppler.tar.xz
+    cmake -S "poppler-$POPPLER_VERSION" -B poppler-build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+          -DCMAKE_PREFIX_PATH="$PREFIX" -DCMAKE_INSTALL_LIBDIR=lib \
+          -DBUILD_SHARED_LIBS=OFF \
+          -DENABLE_GLIB=ON -DENABLE_CPP=OFF -DENABLE_QT5=OFF -DENABLE_QT6=OFF \
+          -DENABLE_UTILS=OFF -DENABLE_NSS3=OFF -DENABLE_GPGME=OFF \
+          -DENABLE_LIBCURL=OFF -DENABLE_BOOST=OFF \
+          -DENABLE_GOBJECT_INTROSPECTION=OFF -DENABLE_GTK_DOC=OFF \
+          -DBUILD_GTK_TESTS=OFF -DBUILD_QT5_TESTS=OFF -DBUILD_QT6_TESTS=OFF \
+          -DBUILD_CPP_TESTS=OFF -DBUILD_MANUAL_TESTS=OFF \
+          -DENABLE_LIBOPENJPEG=openjpeg2 -DENABLE_LCMS=ON \
+          -DENABLE_DCTDECODER=libjpeg -DENABLE_LIBTIFF=OFF
+    ninja -C poppler-build -j "$JOBS" install
+    echo "$POPPLER_VERSION" > "$PREFIX/poppler-version"
+}

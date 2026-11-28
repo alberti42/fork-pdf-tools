@@ -1,0 +1,143 @@
+# Sourced by build-macos: what determines the libraries epdfinfo is
+# linked against, and how they are built.  CI caches the libraries under
+# the hash of this file and poppler's version, so a change here builds
+# them again, and a change to build-macos does not.
+
+PREFIX=${PREFIX:-$PWD/static/macos-deps}
+OUT=${OUT:-$PWD/static/out}
+SRC=${SRC:-${TMPDIR:-/tmp}/epdfinfo-static-src}
+JOBS=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
+
+export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-12.0}
+export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
+unset PKG_CONFIG_PATH
+
+LIBPNG=1.6.59
+LIBPNG_SHA256=2540302a1844ad2b2b501977abecfa850f265f97b78f065a712ab4074a89f5b5
+LIBJPEG=3.2.1
+LIBJPEG_SHA256=c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f
+OPENJPEG=2.5.4
+OPENJPEG_SHA256=a695fbe19c0165f295a8531b1e4e855cd94d0875d2f88ec4b61080677e27188a
+BROTLI=1.2.1
+BROTLI_SHA256=98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f
+LCMS2=2.20
+LCMS2_SHA256=18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e530523b46eab70e1ca6b9
+FREETYPE=2.15.0
+FREETYPE_SHA256=93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5
+FONTCONFIG=2.18.4
+FONTCONFIG_SHA256=95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3
+PIXMAN=0.46.4
+PIXMAN_SHA256=a098c33924754ad43f981b740f6d576c70f9ed1006e12221b1845431ebce1239
+PCRE2=10.49
+PCRE2_SHA256=53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384
+GLIB=2.90.2
+GLIB_SHA256=edf473b4f5ee70a31d2410622ee605dc4a2c8c46dbc0ec53c9abbaf3960232fd
+HARFBUZZ=15.2.0
+HARFBUZZ_SHA256=e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb
+CAIRO=1.18.6
+CAIRO_SHA256=1c767308174337a74694da0f3ec069c271452163a1ef4540964c50c301f157d4
+
+# fetch URL SHA256: download into $SRC and unpack, checking the
+# checksum if given.  Print the unpacked directory.
+fetch() {
+    file=$SRC/$(basename "$1")
+    curl -fsSL -o "$file" "$1"
+    if [ -n "$2" ]; then
+        echo "$2  $file" | shasum -a 256 -c - >&2
+    fi
+    dir=$(tar tf "$file" | head -n 1 | cut -d/ -f1)
+    tar xf "$file" -C "$SRC"
+    echo "$SRC/$dir"
+}
+
+cmake_build() {
+    cmake -S "$1" -B "$1/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_INSTALL_LIBDIR=lib \
+          -DCMAKE_PREFIX_PATH="$PREFIX" \
+          -DCMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local" \
+          -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
+          -DBUILD_SHARED_LIBS=OFF "$@"
+    ninja -C "$1/build" -j "$JOBS" install
+}
+
+meson_build() {
+    dir=$1; shift
+    meson setup "$dir/build" "$dir" --prefix="$PREFIX" --libdir=lib \
+          --buildtype=release --default-library=static \
+          -Dc_args="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
+          -Dcpp_args="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" "$@"
+    ninja -C "$dir/build" -j "$JOBS" install
+}
+
+latest_poppler() {
+    curl -fsSL https://poppler.freedesktop.org/releases.html \
+        | grep -o 'poppler-[0-9]*\.[0-9]*\.[0-9]*\.tar\.xz' \
+        | head -n 1 | sed 's/^poppler-//; s/\.tar\.xz$//'
+}
+
+deps() {
+    POPPLER_VERSION=${POPPLER_VERSION:-$(latest_poppler)}
+    echo "Building poppler $POPPLER_VERSION and its libraries for macOS $MACOSX_DEPLOYMENT_TARGET"
+    rm -rf "$SRC"
+    mkdir -p "$SRC" "$PREFIX"
+
+    # macOS has zlib but no zlib.pc, and without it pkg-config rejects
+    # libpng, which requires zlib: cairo would build its own libpng.
+    mkdir -p "$PREFIX/lib/pkgconfig"
+    zlib_version=$(sed -n 's/^#define ZLIB_VERSION "\(.*\)"/\1/p' \
+                       "$(xcrun --show-sdk-path)/usr/include/zlib.h")
+    printf 'Name: zlib\nDescription: the zlib of macOS\nVersion: %s\nLibs: -lz\nCflags:\n' \
+           "$zlib_version" > "$PREFIX/lib/pkgconfig/zlib.pc"
+
+    # With configure, which installs libpng.pc: its CMake build does not
+    # for a static library, and cairo would then build its own libpng.
+    libpng=$(fetch "https://github.com/pnggroup/libpng/archive/refs/tags/v$LIBPNG.tar.gz" "$LIBPNG_SHA256")
+    (cd "$libpng" \
+         && ./configure -q --prefix="$PREFIX" --disable-shared --enable-static \
+                CFLAGS="-O2 -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET" \
+         && make -s -j "$JOBS" install)
+    cmake_build "$(fetch "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$LIBJPEG/libjpeg-turbo-$LIBJPEG.tar.gz" "$LIBJPEG_SHA256")" \
+                -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=OFF -DWITH_TOOLS=OFF
+    cmake_build "$(fetch "https://github.com/uclouvain/openjpeg/archive/refs/tags/v$OPENJPEG.tar.gz" "$OPENJPEG_SHA256")" \
+                -DBUILD_CODEC=OFF
+    # poppler decodes PDF 2.0's Brotli-compressed streams with it.
+    cmake_build "$(fetch "https://github.com/google/brotli/archive/refs/tags/v$BROTLI.tar.gz" "$BROTLI_SHA256")" \
+                -DBROTLI_DISABLE_TESTS=ON -DBROTLI_BUILD_TOOLS=OFF
+    lcms2=$(fetch "https://github.com/mm2/Little-CMS/releases/download/lcms$LCMS2/lcms2-$LCMS2.tar.gz" "$LCMS2_SHA256")
+    meson_build "$lcms2" -Dutils=false -Dtests=disabled
+    cmake_build "$(fetch "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$PCRE2/pcre2-$PCRE2.tar.bz2" "$PCRE2_SHA256")" \
+                -DPCRE2_BUILD_PCRE2GREP=OFF -DPCRE2_BUILD_TESTS=OFF
+    meson_build "$(fetch "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE.tar.xz" "$FREETYPE_SHA256")" \
+                -Dharfbuzz=disabled -Dbrotli=disabled -Dpng=enabled -Dzlib=system -Dbzip2=enabled
+    # The font directories of macOS, which fontconfig uses when it finds
+    # no configuration file: the user's Mac has none for this fontconfig.
+    meson_build "$(fetch "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/$FONTCONFIG/fontconfig-$FONTCONFIG.tar.xz" "$FONTCONFIG_SHA256")" \
+                -Ddoc=disabled -Dtests=disabled -Dtools=disabled -Dcache-build=disabled -Dnls=disabled \
+                -Ddefault-fonts-dirs=/System/Library/Fonts,/Library/Fonts,~/Library/Fonts \
+                -Dcache-dir=~/Library/Caches/fontconfig
+    meson_build "$(fetch "https://cairographics.org/releases/pixman-$PIXMAN.tar.xz" "$PIXMAN_SHA256")" \
+                -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled
+    # libintl from glib's wrap file, always: on an Intel Mac the compiler
+    # also searches /usr/local, where Homebrew's libintl.dylib is.
+    meson_build "$(fetch "https://download.gnome.org/sources/glib/${GLIB%.*}/glib-$GLIB.tar.xz" "$GLIB_SHA256")" \
+                -Dtests=false -Dintrospection=disabled -Dnls=disabled -Dman-pages=disabled \
+                -Ddocumentation=false -Dsysprof=disabled -Dlibelf=disabled \
+                --force-fallback-for=intl
+    meson_build "$(fetch "https://github.com/harfbuzz/harfbuzz/releases/download/$HARFBUZZ/harfbuzz-$HARFBUZZ.tar.xz" "$HARFBUZZ_SHA256")" \
+                -Dtests=disabled -Ddocs=disabled -Dutilities=disabled -Dcairo=disabled \
+                -Dicu=disabled -Dgraphite2=disabled -Dcoretext=disabled -Dglib=disabled \
+                -Dgobject=disabled -Dfreetype=enabled
+    meson_build "$(fetch "https://cairographics.org/releases/cairo-$CAIRO.tar.xz" "$CAIRO_SHA256")" \
+                -Dxlib=disabled -Dxcb=disabled -Dquartz=disabled -Dtests=disabled \
+                -Dspectre=disabled -Dsymbol-lookup=disabled -Dglib=enabled \
+                -Dfreetype=enabled -Dfontconfig=enabled -Dpng=enabled
+    cmake_build "$(fetch "https://poppler.freedesktop.org/poppler-$POPPLER_VERSION.tar.xz" "")" \
+                -DENABLE_GLIB=ON -DENABLE_CPP=OFF -DENABLE_QT5=OFF -DENABLE_QT6=OFF \
+                -DENABLE_UTILS=OFF -DENABLE_NSS3=OFF -DENABLE_GPGME=OFF \
+                -DENABLE_LIBCURL=OFF -DENABLE_BOOST=OFF -DENABLE_LIBTIFF=OFF \
+                -DENABLE_GOBJECT_INTROSPECTION=OFF -DENABLE_GTK_DOC=OFF \
+                -DBUILD_GTK_TESTS=OFF -DBUILD_QT5_TESTS=OFF -DBUILD_QT6_TESTS=OFF \
+                -DBUILD_CPP_TESTS=OFF -DBUILD_MANUAL_TESTS=OFF \
+                -DENABLE_LIBOPENJPEG=openjpeg2 -DENABLE_LCMS=ON -DENABLE_DCTDECODER=libjpeg
+    echo "$POPPLER_VERSION" > "$PREFIX/poppler-version"
+}

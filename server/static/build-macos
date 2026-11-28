@@ -1,0 +1,56 @@
+#!/bin/sh
+# Build an epdfinfo for macOS that loads no library but the system's:
+# poppler and its libraries are built static, and only macOS's own
+# libraries in /usr/lib and /System stay dynamic.
+#
+#   build-macos deps       build the libraries into $PREFIX
+#   build-macos epdfinfo   build epdfinfo against them, into $OUT
+#
+# Run from the server directory, with meson, ninja, cmake, pkg-config and
+# the autotools installed, e.g. from Homebrew.  No Homebrew library is
+# used: pkg-config sees only $PREFIX, CMake ignores Homebrew's prefix,
+# and the last step checks what epdfinfo loads.  Meson builds what a
+# library needs and macOS lacks, e.g. libintl, from its wrap files.
+#
+# POPPLER_VERSION defaults to poppler's latest release; the other
+# versions are pinned in deps-macos, with checksums.
+
+set -eu
+
+. "$(dirname "$0")/deps-macos"
+
+epdfinfo() {
+    # Generated here, whatever a copy of the directory brought along.
+    autoreconf -fi
+    # poppler is C++: its static library needs the C++ runtime.
+    ./configure -q PKG_CONFIG="pkg-config --static" LIBS="-lc++" \
+                CFLAGS="-O2 -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+    make clean
+    make -s
+    mkdir -p "$OUT"
+    cp epdfinfo "$OUT/"
+    strip "$OUT/epdfinfo"
+    # Only macOS's own libraries may be loaded.
+    if otool -L "$OUT/epdfinfo" | tail -n +2 \
+            | grep -v -e '^[[:space:]]*/usr/lib/' -e '^[[:space:]]*/System/'; then
+        echo "epdfinfo loads a library macOS does not have (above)"
+        exit 1
+    fi
+    # The versions of the libraries it contains, for THIRD-PARTY.txt.
+    {
+        echo "Built from source:"
+        echo "  poppler $(cat "$PREFIX/poppler-version")"
+        sed -n 's/^\([A-Z0-9]*\)=\([0-9][0-9.]*\)$/  \1 \2/p' "$(dirname "$0")/deps-macos" \
+            | tr '[:upper:]' '[:lower:]'
+        echo "  proxy-libintl, from glib's wrap file"
+        echo "From macOS: libc++, zlib, bzip2, expat, iconv"
+    } > "$OUT/VERSIONS.txt"
+    otool -L "$OUT/epdfinfo"
+    echo "Built epdfinfo with poppler $(cat "$PREFIX/poppler-version"), for macOS $MACOSX_DEPLOYMENT_TARGET and later"
+}
+
+case ${1:-} in
+    deps) deps ;;
+    epdfinfo) epdfinfo ;;
+    *) echo "usage: $0 deps|epdfinfo"; exit 2 ;;
+esac

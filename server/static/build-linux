@@ -1,0 +1,66 @@
+#!/bin/sh
+# Build a static epdfinfo on Alpine Linux, which runs on any Linux of
+# the same architecture: musl links fully static programs.
+#
+#   build-linux deps       build openjpeg, cairo and poppler into $PREFIX
+#   build-linux epdfinfo   build epdfinfo against them, into $OUT
+#
+# Run as root in an Alpine container, from the server directory, e.g.
+#
+#   docker run --rm -v "$PWD:/src" -w /src/server alpine:3.24 \
+#     sh -c 'static/build-linux deps && static/build-linux epdfinfo'
+#
+# Alpine's static libraries cover the rest.  Its cairo needs static X11
+# libraries Alpine lacks, and it has no static openjpeg, so those two
+# are built here, with poppler.  POPPLER_VERSION defaults to poppler's
+# latest release; the other versions are pinned in deps-linux, with
+# checksums.
+
+set -eu
+
+. "$(dirname "$0")/deps-linux"
+
+epdfinfo() {
+    packages
+    export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig"
+    # Generated here, with this system's autotools, whatever a copy of
+    # the directory brought along.
+    autoreconf -fi
+    # poppler is C++: its static library needs the C++ runtime.  glib's
+    # libmount needs libblkid, which needs libeconf, which blkid.pc
+    # does not name.
+    ./configure -q PKG_CONFIG="pkg-config --static" \
+                LDFLAGS="-static" LIBS="-leconf -lstdc++"
+    make clean
+    make -s
+    mkdir -p "$OUT"
+    cp epdfinfo "$OUT/"
+    strip "$OUT/epdfinfo"
+    file "$OUT/epdfinfo" 2>/dev/null || true
+    if ldd "$OUT/epdfinfo" 2>&1 | grep -q '=>'; then
+        echo "epdfinfo is not static:"
+        ldd "$OUT/epdfinfo"
+        exit 1
+    fi
+    # The versions of the libraries it contains, for THIRD-PARTY.txt.
+    {
+        echo "Built from source:"
+        echo "  poppler $(cat "$PREFIX/poppler-version")"
+        echo "  cairo $CAIRO_VERSION"
+        echo "  openjpeg $OPENJPEG_VERSION"
+        echo "From Alpine Linux $(cat /etc/alpine-release):"
+        # The static libraries; those of libstdc++ and libffi are in
+        # their -dev packages.
+        apk info -v 2>/dev/null \
+            | grep -E -- '-static-|^libstdc\+\+-dev-|^libffi-dev-' \
+            | sed 's/^/  /'
+        echo "  musl $(apk info -v 2>/dev/null | sed -n 's/^musl-\([0-9].*\)/\1/p')"
+    } > "$OUT/VERSIONS.txt"
+    echo "Built a static epdfinfo with poppler $(cat "$PREFIX/poppler-version")"
+}
+
+case ${1:-} in
+    deps) deps ;;
+    epdfinfo) epdfinfo ;;
+    *) echo "usage: $0 deps|epdfinfo"; exit 2 ;;
+esac

@@ -8,9 +8,11 @@
 [[https://github.com/alberti42/fork-pdf-tools/actions/workflows/test.yml][https://github.com/alberti42/fork-pdf-tools/actions/workflows/test.yml/badge.svg?branch=merged]]
 [[file:COPYING][https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg]]
 
-This is the =merged= branch of a fork of [[https://github.com/vedang/pdf-tools][pdf-tools]], not the project itself.
-It is upstream =master= with the pull requests open there applied on top, and
-further fixes that have no pull request yet.  [[file:CHANGES-merged.org][CHANGES-merged.org]] lists them.
+This is a fork of [[https://github.com/vedang/pdf-tools][pdf-tools]], maintained on its own.  It started from upstream
+=master= with the pull requests open there, and has much of its own work since:
+continuous scrolling, rendering without waiting, annotations that survive
+crashes, and ready-made epdfinfo programs.  [[https://github.com/alberti42/fork-pdf-tools/releases][Releases]] list the changes of each
+version, starting with 2.0.0; [[file:CHANGES-merged.org][CHANGES-merged.org]] lists the branches merged.
 
 #+begin_src emacs-lisp
 (use-package pdf-tools
@@ -34,14 +36,22 @@ On Emacs 29, evaluate this once instead:
                                 :branch "merged" :lisp-dir "lisp"))
 #+end_src
 
-The branch moves as fixes are added.  Tags named after a date, such as
-=merged-2026-09-27=, are snapshots of it, so that a report can say which one
-worked.  They are not releases of pdf-tools: the package still says version
-1.3.0, which is the project's.
+The =merged= branch moves as fixes are added; a release is a tag on it, such as
+=v2.0.0=.  Each release has ready-made epdfinfo programs for Linux, macOS and
+Windows: download the one for your system and set ~pdf-info-epdfinfo-program~ to
+it, or build one with =M-x pdf-tools-install=.
 
-Please report bugs to [[https://github.com/vedang/pdf-tools/issues][the project]] rather than here, so that everyone sees
-them and the fix can go to the same place. [[https://github.com/vedang/pdf-tools/issues/372][Issue 372]] says what this branch is
-for and how to ask for a pull request to be added to it.
+*Issues and pull requests.*  We review every issue and pull request submitted to
+[[https://github.com/vedang/pdf-tools][the original project]].  Where it concerns code this fork shares, the fix comes here
+too, usually by cherry-picking the pull request's commits.
+
+- A problem in code both share: open the issue or pull request upstream or here,
+  as you prefer.  Both are reviewed.
+- A problem in code only this fork has: please report it [[https://github.com/alberti42/fork-pdf-tools/issues][here]].
+
+Pull requests are welcome here.  GitHub proposes the original project as the
+target of a new pull request; choose =alberti42/fork-pdf-tools= and the branch
+=merged= instead.
 
 From the table of contents on, this file is the upstream README.
 
