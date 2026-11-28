@@ -1,4 +1,8 @@
 -*- org -*-
+* Version 2.0.3 (unreleased)
+** Fixes
+- =pdf-annot.el= loads =pdf-links.el=, whose functions ~pdf-annot-edit~ uses to pick an annotation.  Native compilation no longer warns that they are not known to be defined, and ~pdf-annot-edit~ works when =pdf-links= was not loaded yet.
+
 * Version 2.0.2
 ** Fixes
 - A page not drawn yet shows a blank placeholder of its size, and so does a page that left the window; it used to show a narrow strip 1000 pixels tall, and the line of the buffer below it, which a fast scroll showed for a moment as tiny lines.
