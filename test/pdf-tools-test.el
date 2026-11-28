@@ -57,3 +57,126 @@
         ;; Otherwise ask, and restart on yes.
         (pdf-tools--offer-restart "Built" nil)
         (should (and asked restarted))))))
+
+;;; Downloading a ready-made epdfinfo
+
+(ert-deftest pdf-tools-version-is-the-version-header ()
+  "`pdf-tools-version', which names the release to download from, is the
+version the Version: header of pdf-tools.el says."
+  (require 'pdf-tools)
+  (with-temp-buffer
+    (insert-file-contents (locate-library "pdf-tools.el"))
+    (should (re-search-forward "^;; Version: \\(.*\\)$" nil t))
+    (should (equal (match-string 1) pdf-tools-version))))
+
+(ert-deftest pdf-tools-epdfinfo-asset-per-system ()
+  "The release's file for each system, and none where it has no program."
+  (require 'pdf-tools)
+  (pcase-dolist (`(,type ,configuration ,asset)
+                 '((gnu/linux "x86_64-pc-linux-gnu" "epdfinfo-9.9.9-linux-x86_64.tar.gz")
+                   (gnu/linux "aarch64-unknown-linux-gnu" "epdfinfo-9.9.9-linux-arm64.tar.gz")
+                   (darwin "aarch64-apple-darwin24.1.0" "epdfinfo-9.9.9-macos-universal.zip")
+                   (darwin "x86_64-apple-darwin21.6.0" "epdfinfo-9.9.9-macos-universal.zip")
+                   (windows-nt "x86_64-w64-mingw32" "epdfinfo-9.9.9-windows-x86_64.zip")
+                   (berkeley-unix "x86_64-unknown-freebsd14.1" nil)
+                   (gnu/linux "riscv64-unknown-linux-gnu" nil)))
+    (let ((system-type type)
+          (system-configuration configuration))
+      (should (equal asset (pdf-tools--epdfinfo-asset "9.9.9"))))))
+
+(defmacro pdf-tools-test-with-fake-release (spec &rest body)
+  "Run BODY with a release of pdf-tools served from a temporary directory.
+SPEC is (DIR ASSET).  The release has ASSET, for Linux on x86_64,
+holding an epdfinfo that prints a version, and SHA256SUMS.  DIR is a
+directory to install into."
+  (declare (indent 1) (debug t))
+  (let ((dir (nth 0 spec)) (asset (nth 1 spec)))
+    `(let* ((release (make-temp-file "pdf-tools-test-release-" t))
+            (,dir (make-temp-file "pdf-tools-test-install-" t))
+            (system-type 'gnu/linux)
+            (system-configuration "x86_64-pc-linux-gnu")
+            (pdf-tools-version "9.9.9")
+            (,asset (pdf-tools--epdfinfo-asset))
+            (content (expand-file-name "epdfinfo-9.9.9-linux-x86_64" release)))
+       (unwind-protect
+           (progn
+             (make-directory content)
+             (with-temp-file (expand-file-name "epdfinfo" content)
+               (insert "#!/bin/sh\necho epdfinfo 1.2.1\n"))
+             (with-temp-file (expand-file-name "COPYING" content)
+               (insert "GPL\n"))
+             (call-process "tar" nil nil nil "-czf"
+                           (expand-file-name ,asset release)
+                           "-C" release "epdfinfo-9.9.9-linux-x86_64")
+             (delete-directory content t)
+             (with-temp-file (expand-file-name "SHA256SUMS" release)
+               (insert (pdf-tools--file-sha256 (expand-file-name ,asset release))
+                       "  " ,asset "\n"))
+             (cl-letf (((symbol-function 'pdf-tools--download)
+                        (lambda (file target)
+                          (copy-file (expand-file-name file release) target t)
+                          target)))
+               ,@body))
+         (delete-directory release t)
+         (delete-directory ,dir t)))))
+
+(ert-deftest pdf-tools-download-epdfinfo-installs-the-program ()
+  "The program of the release, checked against SHA256SUMS, is unpacked
+into the directory, with the files that come with it, and runs."
+  (require 'pdf-tools)
+  (pdf-tools-test-with-fake-release (dir asset)
+    (let ((program (pdf-tools-download-epdfinfo dir)))
+      (should (equal (expand-file-name "epdfinfo" dir) program))
+      (should (file-executable-p program))
+      (should (file-exists-p (expand-file-name "COPYING" dir)))
+      (should (equal "epdfinfo 1.2.1\n"
+                     (with-output-to-string
+                       (call-process program nil standard-output)))))))
+
+(ert-deftest pdf-tools-download-epdfinfo-refuses-a-wrong-checksum ()
+  "A download that does not match SHA256SUMS is not installed."
+  (require 'pdf-tools)
+  (pdf-tools-test-with-fake-release (dir asset)
+    (with-temp-file (expand-file-name "SHA256SUMS" release)
+      (insert (make-string 64 ?0) "  " asset "\n"))
+    (should-error (pdf-tools-download-epdfinfo dir))
+    (should-not (file-exists-p (expand-file-name "epdfinfo" dir)))))
+
+(ert-deftest pdf-tools-epdfinfo-source-follows-the-option ()
+  "Download or build as `pdf-tools-epdfinfo-source' says; build where
+the release has no program; ask only with `ask'."
+  (require 'pdf-tools)
+  (let ((system-type 'gnu/linux)
+        (system-configuration "x86_64-pc-linux-gnu")
+        asked)
+    (cl-letf (((symbol-function 'read-multiple-choice)
+               (lambda (&rest _) (setq asked t) '(?b))))
+      (let ((pdf-tools-epdfinfo-source 'download))
+        (should (eq 'download (pdf-tools--epdfinfo-source nil "p"))))
+      (let ((pdf-tools-epdfinfo-source 'build))
+        (should (eq 'build (pdf-tools--epdfinfo-source nil "p"))))
+      (let ((pdf-tools-epdfinfo-source 'ask))
+        (should (eq 'download (pdf-tools--epdfinfo-source t "p")))
+        (should-not asked)
+        (should (eq 'build (pdf-tools--epdfinfo-source nil "p")))
+        (should asked))
+      (let ((pdf-tools-epdfinfo-source 'download)
+            (system-type 'berkeley-unix))
+        (should (eq 'build (pdf-tools--epdfinfo-source nil "p")))))))
+
+(ert-deftest pdf-tools-install-builds-when-the-download-fails ()
+  "A download that fails, e.g. offline, falls back to building."
+  (require 'pdf-tools)
+  (let ((pdf-tools-epdfinfo-source 'download)
+        (system-type 'gnu/linux)
+        (system-configuration "x86_64-pc-linux-gnu")
+        built)
+    (cl-letf (((symbol-function 'pdf-info-running-p) #'ignore)
+              ((symbol-function 'pdf-info-check-epdfinfo)
+               (lambda (&rest _) (error "No epdfinfo")))
+              ((symbol-function 'pdf-tools-download-epdfinfo)
+               (lambda (&rest _) (error "Offline")))
+              ((symbol-function 'pdf-tools-build-server)
+               (lambda (&rest _) (setq built t))))
+      (pdf-tools-install t nil t)
+      (should built))))

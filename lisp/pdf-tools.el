@@ -100,6 +100,12 @@
 (require 'package)
 (require 'pdf-loader)
 
+(declare-function url-copy-file "url-handlers")
+
+(defconst pdf-tools-version "2.0.0"
+  "The version of PDF Tools, as its Version: header says.
+`pdf-tools-download-epdfinfo' downloads the epdfinfo of this release.")
+
 
 
 ;; * ================================================================== *
@@ -361,6 +367,147 @@ Returns the buffer of the compilation process."
 
 
 ;; * ================================================================== *
+;; * Downloading a ready-made epdfinfo
+;; * ================================================================== *
+
+(defcustom pdf-tools-epdfinfo-source 'ask
+  "How `pdf-tools-install' gets the epdfinfo program it needs.
+
+`download': download the ready-made program of this version's release,
+  if the release has one for this system; else build it.
+`build': build it from source, with server/autobuild.
+`ask': ask which, if the release has a program for this system."
+  :group 'pdf-tools
+  :type '(choice (const :tag "Download a ready-made program" download)
+                 (const :tag "Build it from source" build)
+                 (const :tag "Ask" ask)))
+
+(defconst pdf-tools-release-url
+  "https://github.com/alberti42/fork-pdf-tools/releases/download/v%s/%s"
+  "Where a release's file is: format with the version and the file name.")
+
+(defun pdf-tools--epdfinfo-asset (&optional version)
+  "Return the release's file with epdfinfo for this system, or nil.
+VERSION defaults to `pdf-tools-version'.  The release has programs for
+Linux on x86_64 and arm64, macOS, and Windows on x86_64."
+  (let* ((version (or version pdf-tools-version))
+         (arch (car (split-string system-configuration "-")))
+         (platform
+          (pcase system-type
+            ('gnu/linux (pcase arch
+                          ("x86_64" "linux-x86_64")
+                          ((or "aarch64" "arm64") "linux-arm64")))
+            ('darwin "macos-universal")
+            ('windows-nt (and (equal arch "x86_64") "windows-x86_64")))))
+    (and platform
+         (format "epdfinfo-%s-%s.%s" version platform
+                 (if (eq system-type 'gnu/linux) "tar.gz" "zip")))))
+
+(defun pdf-tools--download (file target)
+  "Download the release's FILE into TARGET, and return TARGET."
+  (require 'url-handlers)
+  (url-copy-file (format pdf-tools-release-url pdf-tools-version file)
+                 target t)
+  target)
+
+(defun pdf-tools--file-sha256 (file)
+  "Return the SHA-256 checksum of FILE, as a hexadecimal string."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally file)
+    (secure-hash 'sha256 (current-buffer))))
+
+(defun pdf-tools-download-epdfinfo (&optional target-directory)
+  "Download the ready-made epdfinfo of this version of PDF Tools.
+
+Download it from the release of `pdf-tools-version', check it against
+the release's SHA256SUMS, unpack it into TARGET-DIRECTORY, and return
+the program.  TARGET-DIRECTORY defaults to the directory of
+`pdf-info-epdfinfo-program', where `pdf-tools-install' builds it.  With
+the program come the licenses of the libraries in it, and on Windows
+the DLLs it needs.  Signal an error if the release has no program for
+this system.
+
+Interactively, then use the program, and offer to restart a running
+server with it."
+  (interactive)
+  (let* ((asset (or (pdf-tools--epdfinfo-asset)
+                    (user-error "The release has no epdfinfo for %s %s; \
+build it with M-x pdf-tools-install"
+                                system-type system-configuration)))
+         (target-directory
+          (file-name-as-directory
+           (expand-file-name
+            (or target-directory
+                (and (stringp pdf-info-epdfinfo-program)
+                     (file-name-directory pdf-info-epdfinfo-program))
+                pdf-tools-directory))))
+         (temp (make-temp-file "pdf-tools-epdfinfo-" t))
+         (archive (expand-file-name asset temp))
+         (sums (expand-file-name "SHA256SUMS" temp))
+         (executable (concat "epdfinfo"
+                             (and (eq system-type 'windows-nt) ".exe"))))
+    (unwind-protect
+        (progn
+          (message "Downloading %s..." asset)
+          (pdf-tools--download asset archive)
+          (pdf-tools--download "SHA256SUMS" sums)
+          (let ((expected
+                 (with-temp-buffer
+                   (insert-file-contents sums)
+                   (and (re-search-forward
+                         (concat "^\\([0-9a-f]\\{64\\}\\) [ *]?"
+                                 (regexp-quote asset) "$")
+                         nil t)
+                        (match-string 1)))))
+            (unless (equal expected (pdf-tools--file-sha256 archive))
+              (error "%s does not match the checksum of the release" asset)))
+          ;; tar unpacks .tar.gz everywhere, and .zip on macOS and on
+          ;; Windows 10 and later, whose tar is bsdtar.
+          (unless (eq 0 (call-process "tar" nil nil nil
+                                      "-xf" archive "-C" temp))
+            (error "Could not unpack %s with tar" asset))
+          (let ((unpacked (expand-file-name
+                           (file-name-sans-extension
+                            (file-name-sans-extension asset))
+                           temp)))
+            (unless (file-exists-p (expand-file-name executable unpacked))
+              (error "%s has no %s" asset executable))
+            (make-directory target-directory t)
+            (dolist (file (directory-files unpacked t "\\`[^.]"))
+              (copy-file file target-directory t))
+            (let ((program (expand-file-name executable target-directory)))
+              (set-file-modes program #o755)
+              (message "Downloading %s...done" asset)
+              (when (called-interactively-p 'any)
+                (setq pdf-info-epdfinfo-program program)
+                (pdf-tools--offer-restart
+                 (format "Installed epdfinfo %s"
+                         (pdf-info-epdfinfo-program-version))
+                 nil))
+              program)))
+      (delete-directory temp t))))
+
+(defun pdf-tools--epdfinfo-source (no-query-p prompt)
+  "Return how to get the epdfinfo program: `download', `build' or nil.
+nil means neither: the user declined.  See `pdf-tools-epdfinfo-source'.
+With NO-QUERY-P non-nil, download where `ask' would ask.  PROMPT says
+why the program is needed."
+  (let ((asset (pdf-tools--epdfinfo-asset)))
+    (cond
+     ((or (null asset) (eq pdf-tools-epdfinfo-source 'build)) 'build)
+     ((or no-query-p (eq pdf-tools-epdfinfo-source 'download)) 'download)
+     (t (pcase (car (read-multiple-choice
+                     prompt
+                     '((?d "download" "Download the ready-made program of \
+this version's release, checked against its checksum.")
+                       (?b "build" "Build it from source, with \
+server/autobuild; this can install packages.")
+                       (?n "neither" "Do neither now."))))
+          (?d 'download)
+          (?b 'build))))))
+
+;; * ================================================================== *
 ;; * Initialization
 ;; * ================================================================== *
 
@@ -415,37 +562,52 @@ See `pdf-view-mode' and `pdf-tools-enabled-modes'."
                       (file-name-directory
                        pdf-info-epdfinfo-program))
                  pdf-tools-directory)))
-        (if (or no-query-p
-                (y-or-n-p
-                 (if older
-                     (format "The epdfinfo program is %s, these Lisp files \
-expect version %s; rebuild it now ?"
-                             (if version (concat "version " version)
-                               "older than version 1.0.0")
-                             pdf-info-epdfinfo-version)
-                   "Need to (re)build the epdfinfo program, do it now ?")))
-            (pdf-tools-build-server
-             target-directory
-             skip-dependencies-p
-             force-dependencies-p
-             (lambda (executable)
-               (let ((msg (format
-                           "Building the PDF Tools server %s"
-                           (if executable "succeeded" "failed"))))
-                 (cond
-                  (executable
-                   (setq pdf-info-epdfinfo-program executable)
-                   (let ((pdf-info-restart-process t))
-                     (pdf-tools-install-noverify))
-                   (pdf-tools--offer-restart msg no-query-p))
-                  (older
-                   (message "%s; using the older epdfinfo program" msg)
-                   (pdf-tools-install-noverify))
-                  (t
-                   (funcall (if no-error-p #'message #'error) "%s" msg))))))
-          (if older
-              (pdf-tools-install-noverify)
-            (message "PDF Tools not activated")))))))
+        (cl-labels ((finish (executable msg)
+                      (cond
+                       (executable
+                        (setq pdf-info-epdfinfo-program executable)
+                        (let ((pdf-info-restart-process t))
+                          (pdf-tools-install-noverify))
+                        (pdf-tools--offer-restart msg no-query-p))
+                       (older
+                        (message "%s; using the older epdfinfo program" msg)
+                        (pdf-tools-install-noverify))
+                       (t
+                        (funcall (if no-error-p #'message #'error) "%s" msg))))
+                    (build ()
+                      (pdf-tools-build-server
+                       target-directory
+                       skip-dependencies-p
+                       force-dependencies-p
+                       (lambda (executable)
+                         (finish executable
+                                 (format "Building the PDF Tools server %s"
+                                         (if executable "succeeded" "failed")))))))
+          (pcase (pdf-tools--epdfinfo-source
+                  no-query-p
+                  (if older
+                      (format "The epdfinfo program is %s, these Lisp files \
+expect version %s; get a new one: "
+                              (if version (concat "version " version)
+                                "older than version 1.0.0")
+                              pdf-info-epdfinfo-version)
+                    "PDF Tools needs the epdfinfo program: "))
+            ('download
+             (let ((executable
+                    (condition-case err
+                        (pdf-tools-download-epdfinfo target-directory)
+                      (error
+                       (message "Downloading epdfinfo failed: %s; building it"
+                                (error-message-string err))
+                       nil))))
+               (if executable
+                   (finish executable "Downloaded the PDF Tools server")
+                 (build))))
+            ('build (build))
+            (_
+             (if older
+                 (pdf-tools-install-noverify)
+               (message "PDF Tools not activated")))))))))
 
 (defun pdf-tools--offer-restart (msg no-query-p)
   "Report MSG about a finished build, and offer to restart the server.
