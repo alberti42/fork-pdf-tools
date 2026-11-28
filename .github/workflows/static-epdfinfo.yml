@@ -1,0 +1,86 @@
+name: Static epdfinfo
+
+# Build epdfinfo programs that need no library of the system they run
+# on, and upload them as artifacts named epdfinfo-OS-ARCH.  Called by
+# server-build.yml, which checks that they build, and by release.yml,
+# which attests them and attaches them to the release.
+#
+# Linux: fully static, built on Alpine (server/static/build-linux).  The
+# libraries built from source are cached under the latest poppler
+# version and the hash of the build script: a run builds them again only
+# when poppler has a new release or the script changed.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      ALPINE: alpine:3.24
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Find the latest poppler
+        id: poppler
+        run: |
+          version=$(curl -fsSL https://poppler.freedesktop.org/releases.html \
+            | grep -o 'poppler-[0-9]*\.[0-9]*\.[0-9]*\.tar\.xz' \
+            | head -n 1 | sed 's/^poppler-//; s/\.tar\.xz$//')
+          test -n "$version"
+          echo "poppler $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the libraries
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: static-deps
+          key: static-linux-${{ matrix.arch }}-poppler-${{ steps.poppler.outputs.version }}-${{ hashFiles('server/static/build-linux') }}
+
+      - name: Build the libraries
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p static-deps
+          docker run --rm -v "$PWD:/src" -v "$PWD/static-deps:/opt/epdfinfo-static" \
+            -w /src/server -e POPPLER_VERSION=${{ steps.poppler.outputs.version }} \
+            "$ALPINE" static/build-linux deps
+
+      - name: Build epdfinfo
+        run: |
+          docker run --rm -v "$PWD:/src" -v "$PWD/static-deps:/opt/epdfinfo-static" \
+            -w /src/server -e OUT=/src/out "$ALPINE" static/build-linux epdfinfo
+
+      - name: Smoke test on the runner, which has no poppler
+        working-directory: server
+        run: test/smoke-test ../out/epdfinfo ../test/test.pdf
+
+      - name: Smoke test on other distributions
+        run: |
+          images="debian:13 fedora:latest"
+          if [ "${{ matrix.arch }}" = x86_64 ]; then
+            images="$images archlinux:latest"
+          fi
+          for image in $images; do
+            echo "== $image"
+            docker run --rm -v "$PWD:/src:ro" -w /src/server "$image" \
+              test/smoke-test ../out/epdfinfo ../test/test.pdf
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epdfinfo-linux-${{ matrix.arch }}
+          path: out/epdfinfo

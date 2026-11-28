@@ -14,6 +14,7 @@ on:
     paths:
       - 'server/**'
       - '.github/workflows/server-build.yml'
+      - '.github/workflows/static-epdfinfo.yml'
   schedule:
     # Every Monday: a distribution's update can break the build without
     # any change here.
@@ -21,6 +22,10 @@ on:
   workflow_dispatch:
 
 jobs:
+  # The programs a release attaches, which need no system library.
+  static:
+    uses: ./.github/workflows/static-epdfinfo.yml
+
   linux:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
