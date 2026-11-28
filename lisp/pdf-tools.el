@@ -100,7 +100,7 @@
 (require 'package)
 (require 'pdf-loader)
 
-(declare-function url-copy-file "url-handlers")
+(defvar url-http-response-status)
 
 (defconst pdf-tools-version "2.0.0"
   "The version of PDF Tools, as its Version: header says.
@@ -404,10 +404,28 @@ Linux on x86_64 and arm64, macOS, and Windows on x86_64."
                  (if (eq system-type 'gnu/linux) "tar.gz" "zip")))))
 
 (defun pdf-tools--download (file target)
-  "Download the release's FILE into TARGET, and return TARGET."
-  (require 'url-handlers)
-  (url-copy-file (format pdf-tools-release-url pdf-tools-version file)
-                 target t)
+  "Download the release's FILE into TARGET, and return TARGET.
+Signal an error unless the server answers with the file: GitHub answers
+a release or a file that does not exist with 404, whose page
+`url-copy-file' would save as the file."
+  (require 'url)
+  (let* ((url (format pdf-tools-release-url pdf-tools-version file))
+         (buffer (url-retrieve-synchronously url t t 120)))
+    (unless buffer
+      (error "Could not download %s" url))
+    (unwind-protect
+        (with-current-buffer buffer
+          (let ((status (bound-and-true-p url-http-response-status)))
+            (unless (eql status 200)
+              (error "The release v%s has no %s (HTTP %s): it may not be \
+published yet"
+                     pdf-tools-version file status)))
+          ;; The body follows the headers and the empty line after them.
+          (goto-char (point-min))
+          (re-search-forward "\r?\n\r?\n")
+          (let ((coding-system-for-write 'binary))
+            (write-region (point) (point-max) target nil 'silent)))
+      (kill-buffer buffer)))
   target)
 
 (defun pdf-tools--file-sha256 (file)

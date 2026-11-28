@@ -180,3 +180,34 @@ the release has no program; ask only with `ask'."
                (lambda (&rest _) (setq built t))))
       (pdf-tools-install t nil t)
       (should built))))
+
+(ert-deftest pdf-tools-download-refuses-an-http-error ()
+  "A file the server does not have, e.g. of a release not published yet,
+is an error, not a file holding the server's error page; a file it has
+is written as it came, without the headers."
+  (require 'pdf-tools)
+  (let ((target (make-temp-file "pdf-tools-test-download-")))
+    (delete-file target)
+    (unwind-protect
+        (cl-flet ((answer (status body)
+                    (lambda (&rest _)
+                      (let ((buffer (generate-new-buffer " *http*")))
+                        (with-current-buffer buffer
+                          (set-buffer-multibyte nil)
+                          (insert (format "HTTP/1.1 %d X\r\nContent-Type: x\r\n\r\n" status)
+                                  body)
+                          (setq-local url-http-response-status status))
+                        buffer))))
+          (cl-letf (((symbol-function 'url-retrieve-synchronously)
+                     (answer 404 "Not Found")))
+            (should-error (pdf-tools--download "SHA256SUMS" target))
+            (should-not (file-exists-p target)))
+          (cl-letf (((symbol-function 'url-retrieve-synchronously)
+                     (answer 200 "abc\n\n\377binary")))
+            (pdf-tools--download "SHA256SUMS" target)
+            (should (equal "abc\n\n\377binary"
+                           (with-temp-buffer
+                             (set-buffer-multibyte nil)
+                             (insert-file-contents-literally target)
+                             (buffer-string))))))
+      (when (file-exists-p target) (delete-file target)))))
