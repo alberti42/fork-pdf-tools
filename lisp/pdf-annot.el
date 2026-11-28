@@ -27,6 +27,7 @@
 (require 'pdf-cache)
 (require 'pdf-misc)
 (require 'pdf-util)
+(require 'pdf-links) ;; pdf-annot-read-annot
 (require 'facemenu) ;; list-colors-duplicates
 (require 'faces) ;; color-values
 (require 'org)   ;; org-create-formula-image
