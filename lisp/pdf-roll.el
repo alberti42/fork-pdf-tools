@@ -241,7 +241,7 @@ FORCE is as in `pdf-roll-display-pages'."
 
 (defun pdf-roll-undisplay-pages (pages &optional window)
   "Undisplay PAGES from WINDOW.
-Replaces the display property of the overlay holding a page with a space."
+Replaces the image of each page with its placeholder."
   (dolist (page pages)
     ;; A page that is on the list but has no overlay is one the document no
     ;; longer has: PAGES comes from the `displayed-pages' of WINDOW, which
@@ -249,7 +249,14 @@ Replaces the display property of the overlay holding a page with a space."
     (pdf-view-withdraw-page-request page window)
     (let ((overlay (pdf-roll-page-overlay page window)))
       (when overlay
-        (overlay-put overlay 'display (get 'pdf-roll 'display))))))
+        (pdf-roll-display-placeholder page window)))))
+
+(defun pdf-roll--display-placeholders (window)
+  "Put its placeholder on every page of WINDOW, and the margins below.
+Then a page not drawn yet takes its size, and a scroll that reaches it
+before it is drawn shows no text of the buffer."
+  (dotimes (i (pdf-cache-number-of-pages))
+    (pdf-roll-display-placeholder (1+ i) window)))
 
 ;;; State Management
 (defun pdf-roll-new-window-function (&optional win)
@@ -277,7 +284,8 @@ overlays."
             (overlay-put o 'window win))
           (insert "\n"))
         (delete-char -1)
-        (set-buffer-modified-p nil))
+        (set-buffer-modified-p nil)
+        (pdf-roll--display-placeholders win))
     (unless (pdf-roll-page-overlay 1 win)
       (dotimes (i (/ (point-max) 2))
         (let ((prototype (cl-find-if #'pdf-roll--own-overlay-p
@@ -288,7 +296,8 @@ overlays."
         (when-let* ((win-old (car-safe win-st))
                    ((not (window-live-p win-old))))
           (remove-overlays (point-min) (point-max) 'window win-old)))
-      (cl-callf2 cl-delete-if-not #'window-live-p pdf-roll--state :key #'car-safe)))
+      (cl-callf2 cl-delete-if-not #'window-live-p pdf-roll--state :key #'car-safe)
+      (pdf-roll--display-placeholders win)))
   ;; initial `pdf-roll-redisplay' needs to know which page(s) to display
   (cl-callf or (pdf-view-current-page win) 1)
   (cl-callf or (image-mode-window-get 'vscroll win) 0))

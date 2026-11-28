@@ -1,6 +1,7 @@
 -*- org -*-
 * Version 2.0.2
 ** Fixes
+- A page not drawn yet shows a blank placeholder of its size, and so does a page that left the window; it used to show a narrow strip 1000 pixels tall, and the line of the buffer below it, which a fast scroll showed for a moment as tiny lines.
 - ~pdf-tools-download-epdfinfo~ puts the new files in place of the old ones instead of writing over them.  On macOS, after the download wrote over the program of a running server, macOS killed the new program when it ran ("Killed: 9") until the old server exited, and =M-x pdf-info-restart-server= failed.
 - ~pdf-info-check-epdfinfo~ reports a program killed by a signal, e.g. "Killed: 9"; it signalled "Wrong type argument: number-or-marker-p".
 
