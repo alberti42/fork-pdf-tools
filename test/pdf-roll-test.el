@@ -182,8 +182,35 @@ inside the buffer as well as one past its end."
            (first (pdf-roll-test--page-overlay 1 window)))
       (should-not (pdf-roll-page-overlay 2 window))
       (should-not (pdf-roll-page-overlay 3 window))
-      (pdf-roll-undisplay-pages '(1 2 3) window)
-      (should (equal (overlay-get first 'display) (get 'pdf-roll 'display))))))
+      (cl-letf (((symbol-function 'pdf-view-displayed-page-size)
+                 (lambda (&rest _) '(10 . 20)))
+                ((symbol-function 'pdf-view-desired-image-size)
+                 (lambda (&rest _) '(10 . 20))))
+        (pdf-roll-undisplay-pages '(1 2 3) window))
+      (should (equal (overlay-get first 'display)
+                     '(space :width (10) :height (20)))))))
+
+(ert-deftest pdf-roll-every-page-has-its-placeholder ()
+  "Every page shows a placeholder of its size, and every margin its
+strip, before any is drawn: a scroll never shows the buffer's text.  A
+page that leaves the window gets its placeholder back."
+  (pdf-roll-test-with-async-render
+    (dotimes (i (pdf-cache-number-of-pages))
+      (let* ((page (1+ i))
+             (size (pdf-view-displayed-page-size page window)))
+        (should (equal `(space :width (,(car size)) :height (,(cdr size)))
+                       (overlay-get (pdf-roll-page-overlay page window)
+                                    'display)))
+        (should (overlay-get (pdf-roll--pos-overlay
+                              (+ 2 (pdf-roll-page-to-pos page))
+                              window 'pdf-roll-margin)
+                             'display))))
+    (pdf-roll-display-page 2 window)
+    (funcall (cdar requests) nil "png data")
+    (should (pdf-view-page-displayed-p window 2))
+    (pdf-roll-undisplay-pages '(2) window)
+    (should (equal '(space :width (10) :height (20))
+                   (overlay-get (pdf-roll-page-overlay 2 window) 'display)))))
 
 (ert-deftest pdf-roll-initialize-postpones-during-a-render ()
   "Test that a revert arriving during a render leaves the buffer alone.
@@ -514,7 +541,10 @@ annotations stay valid."
   (pdf-roll-test-with-async-render
     (let ((overlay (pdf-roll-page-overlay 1 window)))
       (cl-letf (((symbol-function 'pdf-cache-number-of-pages) (lambda () 7))
-                ((symbol-function 'pdf-cache-read-pagesizes) #'ignore))
+                ((symbol-function 'pdf-cache-read-pagesizes) #'ignore)
+                ;; test.pdf has no page 7.
+                ((symbol-function 'pdf-view-desired-image-size)
+                 (lambda (&rest _) '(10 . 20))))
         (pdf-view-revert-buffer nil t)
         (should (equal (1- (* 4 7)) (buffer-size)))
         (should-not (eq overlay (pdf-roll-page-overlay 1 window)))))))
