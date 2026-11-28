@@ -92,7 +92,7 @@ See `pdf-view-page-down'."
   :group 'pdf-view)
 
 (define-obsolete-variable-alias 'pdf-view-continuous
-  'pdf-view-turn-page-at-top-and-bottom "1.4.0")
+  'pdf-view-turn-page-at-top-and-bottom "2.0.0")
 (defcustom pdf-view-turn-page-at-top-and-bottom t
   "Whether scrolling past the top or bottom of a page turns the page.
 
@@ -1275,13 +1275,13 @@ This command is a wrapper for `pdf-view-previous-page'."
   (pdf-view-goto-page (pdf-cache-number-of-pages)))
 
 (define-obsolete-function-alias 'pdf-view-scroll-up-or-next-page
-  #'pdf-roll-scroll-screen-forward "1.4.0")
+  #'pdf-roll-scroll-screen-forward "2.0.0")
 (define-obsolete-function-alias 'pdf-view-scroll-down-or-previous-page
-  #'pdf-roll-scroll-screen-backward "1.4.0")
+  #'pdf-roll-scroll-screen-backward "2.0.0")
 (define-obsolete-function-alias 'pdf-view-next-line-or-next-page
-  #'pdf-roll-scroll-forward "1.4.0")
+  #'pdf-roll-scroll-forward "2.0.0")
 (define-obsolete-function-alias 'pdf-view-previous-line-or-previous-page
-  #'pdf-roll-scroll-backward "1.4.0")
+  #'pdf-roll-scroll-backward "2.0.0")
 
 (defun pdf-view-goto-label (label)
   "Go to the page corresponding to LABEL.

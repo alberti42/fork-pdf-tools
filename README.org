@@ -315,7 +315,7 @@ Note that ~pdf-tools~ renders the PDF as images inside Emacs. This means that al
 - The mouse wheel and ~pixel-scroll-precision-mode~ scroll across pages
 - Reverting the document, as AUCTeX does after a compilation, keeps the pages on screen until they are rendered anew
 
-To see one page at a time, as ~pdf-view-mode~ did before version 1.4.0:
+To see one page at a time, as ~pdf-view-mode~ did before version 2.0.0:
 #+begin_src elisp
   M-x pdf-view-single-page-mode RET
 #+end_src
@@ -329,7 +329,7 @@ You can customize the appearance with:
 - ~pdf-roll-vertical-margin~: Pixel height of margin between pages (default: 2)
 - ~pdf-roll-margin-color~: Color of the margin between pages (default: "gray")
 
-~pdf-view-roll-minor-mode~, which turned continuous scrolling on before version 1.4.0, is obsolete: it only warns.  Remove it from your configuration.
+~pdf-view-roll-minor-mode~, which turned continuous scrolling on before version 2.0.0, is obsolete: it only warns.  Remove it from your configuration.
 
 | Image Mode             |                                             |
 |------------------------+---------------------------------------------|

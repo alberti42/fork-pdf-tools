@@ -87,7 +87,7 @@ search.  See `pdf-info-normalize-page-range' for its format.")
   "The currently used search string, resp. regexp.")
 
 (define-obsolete-variable-alias 'pdf-occur-search-regexp-p
-  'pdf-occur-search-is-regexp "1.4.0")
+  'pdf-occur-search-is-regexp "2.0.0")
 
 (defvar pdf-occur-search-is-regexp nil
   "Non-nil, if searching for a regexp.")

@@ -673,7 +673,7 @@ This only warns, once per session.  For one page at a time, use
      "`pdf-view-roll-minor-mode' is obsolete and does nothing: `pdf-view-mode' scrolls continuously.  For one page at a time, use `pdf-view-single-page-mode'.")))
 (make-obsolete 'pdf-view-roll-minor-mode
                "`pdf-view-mode' scrolls continuously; see `pdf-view-single-page-mode'."
-               "1.4.0")
+               "2.0.0")
 
 ;;; Single page
 

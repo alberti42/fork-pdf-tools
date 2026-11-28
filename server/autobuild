@@ -709,7 +709,11 @@ if [ -n "$INSTALL_DIR" ]; then
     if [ -f epdfinfo.exe ]; then
         assert_program awk
         assert_program ldd
-        for dll in $(ldd epdfinfo.exe | awk '/\/mingw/ {print $3}'); do
+        # The DLLs of the MSYS2 environment, e.g. under /ucrt64, not the
+        # system's own.
+        for dll in $(ldd epdfinfo.exe \
+                         | awk -v prefix="${MINGW_PREFIX:-/mingw}" \
+                               'index($3, prefix "/") == 1 {print $3}'); do
             cp -u "$dll" "$INSTALL_DIR"
         done
     fi
