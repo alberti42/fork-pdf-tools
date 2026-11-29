@@ -1,0 +1,55 @@
+#+TITLE: Page operations and undo
+
+Written 2026-11-29, before any code.  It records what Andrea and Claude agreed on for four commands, and what is still open.
+
+* What is wanted
+
+Commands to
+- delete pages,
+- rotate pages, in the document, not only in the view as =i r= does,
+- extract pages into a new PDF,
+- remove all annotations,
+
+and an undo for every change made to the document, annotations and pages.
+
+* What poppler can do
+
+epdfinfo changes a document only through =addannot=, =delannot= and =editannot=; its other commands read it, and =save= writes it out (see =dev/DESIGN-annotation-journal.org=).  poppler-glib, which epdfinfo is built on, has no function to remove a page from a document or to set the rotation of a page, so epdfinfo cannot delete or rotate a page in the document it holds.
+
+Removing all annotations needs nothing new: it is =delannot= for each annotation, through the table of annotations, as one change.
+
+poppler stays the renderer.
+
+* Page operations are unsaved changes
+
+A page operation changes the file only when the user saves, as an annotation change does.  Until then:
+
+- Emacs keeps the page operations of the buffer, and shows the document through them: a deleted page is not shown, and a rotated page is drawn rotated.  ~pdf-virtual~ already shows a document through such a map of pages.
+- epdfinfo's document is not changed.  The annotations stay in it, so they are drawn and can be edited as now.
+- The buffer is modified while it has page operations or annotation changes not saved.
+
+At the save:
+1. epdfinfo writes the document, with its annotations, to the temporary file, as now.
+2. A program that rewrites PDFs, e.g. qpdf, applies the page operations to that file.
+3. The file is renamed over the PDF, as now (the atomic save of =dev/DESIGN-save-safety.org=, item E), and the buffer is reverted to it.
+
+Extracting pages writes a new file and does not change the buffer's document, so it needs no pending state: the same program writes the chosen pages of the saved file, or of the temporary file of step 1 if the buffer has unsaved changes.
+
+* Undo
+
+An ordered log of every change made to the document since the buffer visited it: each annotation added, edited or deleted, and each page operation, with what reverses it.
+
+- Undoing an add deletes the annotation; undoing an edit gives the annotation its properties from before; undoing a delete adds the annotation again, with its markup edges stored exactly (selection style =exact=, epdfinfo 1.3.0).  The functions that do these exist: ~pdf-annot--table-push-add~, ~pdf-annot--table-push-properties~, and the delete of an annotation found by its content.
+- Undoing a page operation drops it from the buffer's page operations, or reverses it if it was saved.
+- A save does not clear the log, as a save does not clear Emacs's undo in a buffer of text.
+
+The log is not the table of unsaved changes, and not the =.eld= files.  Those hold the difference between the buffer and its file, one entry per annotation; the log holds each step, in order.
+
+* Open questions
+
+- The program for the page operations: qpdf or another, how it reaches the user (a dependency, or inside the ready-made epdfinfo programs), and what happens without it.
+- The annotations on a deleted page: they go with it, but the table has to drop them, and an undo has to bring them back.
+- epdfinfo names an annotation =annot-PAGE-INDEX=.  After a save that deletes pages, the pages after them get other numbers, and so do their annotations.
+- The page operations in the =.eld= files, so that the auto-save and the recovery after a crash keep them.  That is a new version of the format.
+- How a page operation after a save is undone: the saved file no longer has the page.
+- What survives a revert, and a kill of the buffer, in the log.
