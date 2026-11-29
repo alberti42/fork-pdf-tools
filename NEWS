@@ -1,5 +1,5 @@
 -*- org -*-
-* Version 2.0.3 (unreleased)
+* Version 2.1.0
 ** The repository is alberti42/pdf-tools
 - It was alberti42/fork-pdf-tools; GitHub forwards the old addresses, so the downloads of 2.0.0 to 2.0.2 keep working.  The live build pages moved to https://alberti42.github.io/pdf-tools/.  The package keeps its name, pdf-tools, and so do its functions and options.
 
