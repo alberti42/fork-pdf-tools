@@ -19,7 +19,7 @@ This is a fork of [[https://github.com/vedang/pdf-tools][pdf-tools]], maintained
 =master= with the pull requests open there, and has much of its own work since:
 continuous scrolling, rendering without waiting, annotations that survive
 crashes, and ready-made epdfinfo programs.  [[https://github.com/alberti42/pdf-tools/releases][Releases]] list the changes of each
-version, starting with 2.0.0; [[file:CHANGES-merged.org][CHANGES-merged.org]] lists the branches merged.
+version, starting with 2.0.0, and so does [[file:NEWS][NEWS]].
 
 #+begin_src emacs-lisp
 (use-package pdf-tools
