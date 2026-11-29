@@ -137,7 +137,8 @@ line does.  SPECS maps each of ?p, ?P and ?q to its string."
           (string (pdf-misc--percent-position (cdr construct) specs)))
       (if (< width 0)
           (truncate-string-to-width string (- width))
-        (string-pad string width))))
+        ;; `string-pad' came in Emacs 28.
+        (format (format "%%-%ds" width) string))))
    ((consp construct)
     (mapconcat (lambda (c) (pdf-misc--percent-position c specs))
                construct ""))
@@ -182,10 +183,12 @@ and when `mode-line-percent-position' is nil."
                             '(?p ?P ?q))))
         ;; The value of an `:eval' is a mode-line construct too, so its %
         ;; signs are doubled.
-        (string-replace
+        ;; `string-replace' came in Emacs 28.
+        (replace-regexp-in-string
          "%" "%%"
          (concat " " (pdf-misc--percent-position mode-line-percent-position
-                                                 specs)))))))
+                                                 specs))
+         nil t)))))
 
 (defvar pdf-misc-menu-bar-minor-mode-map (make-sparse-keymap)
   "The keymap used in `pdf-misc-menu-bar-minor-mode'.")
