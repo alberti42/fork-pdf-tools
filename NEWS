@@ -3,6 +3,9 @@
 ** The repository is alberti42/pdf-tools
 - It was alberti42/fork-pdf-tools; GitHub forwards the old addresses, so the downloads of 2.0.0 to 2.0.2 keep working.  The live build pages moved to https://alberti42.github.io/pdf-tools/.  The package keeps its name, pdf-tools, and so do its functions and options.
 
+** The mode line shows the position in the whole document
+- ~pdf-misc-size-indication-minor-mode~ shows how far the window is in the whole document, as ~mode-line-percent-position~ says for a buffer of text: =%p= the part above the top of the window, =%P= above its bottom, =%q= both, and Top, Bot or All at the ends.  It showed how far the current page was scrolled, and Bot as soon as the bottom of that page was in the window, until the next page reached the top.
+
 ** Fixes
 - =M-x pdf-info-check-epdfinfo= says which program it checked and its version, and the version the Lisp files expect if the program is older: "The epdfinfo program ~/.cache/emacs/pdf-tools/epdfinfo, version 1.2.1, appears to be working; these Lisp files expect version 1.3.0."  It said only that the program appeared to be working.
 - Visiting a PDF whose annotations have a newer automatic save asks whether to recover them; it used to only warn, and the warning was easy to miss.  The next change of an annotation writes over the automatic save, and saving the PDF deletes it, so the changes in it were lost.  On no, =M-x pdf-annot-recover-unsaved= still recovers them until the next change.

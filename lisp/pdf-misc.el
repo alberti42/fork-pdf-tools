@@ -23,6 +23,7 @@
 
 
 (require 'pdf-view)
+(require 'pdf-roll)
 (require 'pdf-util)
 (require 'imenu)
 
@@ -60,35 +61,131 @@
           (cl-remove 'pdf-misc-size-indication-minor-mode
                      mode-line-position :key 'car-safe)))))
 
-(defun pdf-misc-size-indication ()
-  "Return size indication string for the mode-line.
-Empty when the size of the page is not available."
+(defun pdf-misc--page-bottoms (window)
+  "Return a vector: element P is the height in pixels of pages 1 to P
+in WINDOW, each with the margin below it, and element 0 is 0.
+
+Return nil if the size of a page is not known: this runs from the mode
+line, and may not ask the server.  The vector is kept in a parameter
+of WINDOW until a page changes its size there."
+  (let* ((pages pdf-view--mode-line-number-of-pages)
+         (key (list (current-buffer) pdf-view--document-generation pages
+                    (window-body-width window t) (window-body-height window t)
+                    pdf-view-display-size pdf-view--current-rotation
+                    pdf-view-image-relief (pdf-view-current-slice window)
+                    pdf-roll-vertical-margin))
+         (cached (window-parameter window 'pdf-misc--page-bottoms)))
+    (if (equal key (car cached))
+        (cdr cached)
+      (when (and pages
+                 (cl-loop for page from 1 to pages
+                          always (car (pdf-cache--data-get 'pagesize page))))
+        (let ((bottoms (make-vector (1+ pages) 0)))
+          (dotimes (i pages)
+            (aset bottoms (1+ i)
+                  (+ (aref bottoms i)
+                     (cdr (pdf-view-displayed-page-size (1+ i) window))
+                     pdf-roll-vertical-margin)))
+          (set-window-parameter window 'pdf-misc--page-bottoms
+                                (cons key bottoms))
+          bottoms)))))
+
+(defun pdf-misc--percent99 (n d)
+  "Return N as a percentage of D, as the mode line's %p computes it."
+  (min 99 (floor (/ (+ d -1 (* 100.0 n)) d))))
+
+(defun pdf-misc--position-spec (spec top bottom total margin)
+  "Return the mode line's %SPEC for a document of TOTAL pixels.
+SPEC is ?p, ?P or ?q.  TOP and BOTTOM are the pixels of the document
+above the top and the bottom of the window; the last MARGIN pixels
+need not be visible for the end to be.  The strings are those Emacs
+gives for a buffer of text (see `mode-line-percent-position')."
+  (let ((start (<= top 0))
+        (end (>= bottom (- total margin))))
+    (pcase spec
+      (?p (cond (end (if start "All" "Bottom"))
+                (start "Top")
+                (t (format "%2d%%" (pdf-misc--percent99 top total)))))
+      (?P (if end
+              (if start "All" "Bottom")
+            (format "%s%2d%%" (if start "Top" "")
+                    (pdf-misc--percent99 bottom total))))
+      (?q (if (and start end)
+              "All   "
+            (let ((top% (if start 0 (pdf-misc--percent99 top total)))
+                  (bottom% (if end 100 (pdf-misc--percent99 bottom total))))
+              (if (= top% bottom%)
+                  (format "%d%%" top%)
+                (format "%d-%d%%" top% bottom%))))))))
+
+(defun pdf-misc--percent-position (construct specs)
+  "Return the string CONSTRUCT shows, with %p, %P and %q from SPECS.
+CONSTRUCT is a value of `mode-line-percent-position': a string, or a
+list of them, where a list starting with a number pads the rest to
+that width, or truncates it if the number is negative, as the mode
+line does.  SPECS maps each of ?p, ?P and ?q to its string."
+  (cond
+   ((stringp construct)
+    (replace-regexp-in-string
+     "%[0-9]*\\([pPq%]\\)"
+     (lambda (match)
+       (let ((spec (aref match (1- (length match)))))
+         (if (eq spec ?%) "%" (alist-get spec specs))))
+     construct t t))
+   ((and (consp construct) (integerp (car construct)))
+    (let ((width (car construct))
+          (string (pdf-misc--percent-position (cdr construct) specs)))
+      (if (< width 0)
+          (truncate-string-to-width string (- width))
+        (string-pad string width))))
+   ((consp construct)
+    (mapconcat (lambda (c) (pdf-misc--percent-position c specs))
+               construct ""))
+   (t "")))
+
+(defun pdf-misc-size-indication (&optional window)
+  "Return the position of WINDOW in the document, for the mode line.
+
+It is what `mode-line-percent-position' shows for a buffer of text,
+in pixels of the whole document: the part above the top of the window
+for %p, above its bottom for %P, both for %q, and \"Top\", \"Bottom\"
+or \"All\" at the ends.  Empty when the size of a page is not known,
+and when `mode-line-percent-position' is nil."
   ;; This runs from a mode-line construct, while Emacs is displaying, so it
-  ;; may neither signal, draw a page nor wait for the server.
-  ;; `pdf-view-image-size' does all three.  It has nothing to measure
-  ;; whenever the page carries no image -- before it has been rendered, and
-  ;; while the overlays a `revert-buffer' collapsed are being rebuilt -- and
-  ;; it reads the overlay holding the page, so it signals
-  ;; `(wrong-type-argument overlayp nil)' rather than returning nothing.  It
-  ;; also draws the page when the window has not drawn it yet, and a draw
-  ;; waits in `accept-process-output', which runs other Lisp in the middle
-  ;; of this redisplay.  So measure only what the window already shows, which
-  ;; `pdf-view-page-displayed-p' answers without drawing or asking.
-  (let ((height (and (pdf-view-page-displayed-p)
-                     (cdr (pdf-view-image-size t))))
-        (vscroll (window-vscroll nil t)))
-    (if (not (and height (> height 0)))
+  ;; may neither signal, draw a page nor wait for the server.  It reads the
+  ;; sizes of the pages from the cache, which `pdf-cache-read-pagesizes'
+  ;; fills when the document is opened or reverted.
+  (let* ((window (or window (selected-window)))
+         ;; The window's properties are set up when it first shows the
+         ;; buffer; until then `image-mode-winprops-alist' is t.
+         (page (and (eq (window-buffer window) (current-buffer))
+                    (listp image-mode-winprops-alist)
+                    (pdf-view-current-page window)))
+         (bottoms (and page (pdf-misc--page-bottoms window))))
+    (if (not (and mode-line-percent-position bottoms
+                  (<= 1 page (1- (length bottoms)))))
         ""
-      (let ((top (= vscroll 0))
-            (bot (>= (+ (- (nth 3 (window-inside-pixel-edges))
-                           (nth 1 (window-inside-pixel-edges)))
-                        vscroll)
-                     height)))
-        (cond
-         ((and top bot) " All")
-         (top " Top")
-         (bot " Bot")
-         (t (format " %d%%%%" (ceiling (* 100 (/ (float vscroll) height))))))))))
+      (let* ((pages (1- (length bottoms)))
+             (total (aref bottoms pages))
+             (page-height (- (aref bottoms page) (aref bottoms (1- page))))
+             (vscroll (window-vscroll window t))
+             (top (+ (aref bottoms (1- page)) vscroll))
+             (height (window-body-height window t))
+             ;; One page at a time shows no page below the current one.
+             (bottom (+ top (if (bound-and-true-p pdf-view-single-page-mode)
+                                (min height (- page-height vscroll))
+                              height)))
+             (specs (mapcar (lambda (spec)
+                              (cons spec (pdf-misc--position-spec
+                                          spec top bottom total
+                                          pdf-roll-vertical-margin)))
+                            '(?p ?P ?q))))
+        ;; The value of an `:eval' is a mode-line construct too, so its %
+        ;; signs are doubled.
+        (string-replace
+         "%" "%%"
+         (concat " " (pdf-misc--percent-position mode-line-percent-position
+                                                 specs)))))))
 
 (defvar pdf-misc-menu-bar-minor-mode-map (make-sparse-keymap)
   "The keymap used in `pdf-misc-menu-bar-minor-mode'.")
