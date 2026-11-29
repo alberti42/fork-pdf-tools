@@ -799,9 +799,12 @@ To have no backups of PDFs while keeping them for other files:
   (add-hook 'pdf-view-mode-hook (lambda () (setq-local backup-inhibited t)))
 #+end_src
 
-To have backups of PDFs while ~make-backup-files~ is nil:
+To have backups of PDFs while ~make-backup-files~ is nil or ~backup-inhibited~ is non-nil:
 #+begin_src elisp
-  (add-hook 'pdf-view-mode-hook (lambda () (setq-local make-backup-files t)))
+  (add-hook 'pdf-view-mode-hook
+            (lambda ()
+              (setq-local make-backup-files t)
+              (setq-local backup-inhibited nil)))
 #+end_src
 
 ** Are unsaved annotations auto-saved?
