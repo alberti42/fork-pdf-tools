@@ -675,6 +675,31 @@ added again with the edit, and no bug is reported."
                                   (with-current-buffer "*Warnings*"
                                     (buffer-string)))))))
 
+;; The table adds an annotation again after a crash and on a recovery.
+(ert-deftest pdf-annot-table-adds-again-at-the-same-place ()
+  "An annotation added again by the table keeps its markup edges, also
+where they do not follow the text: selecting the text in them again
+gave other edges, a line higher or lower."
+  (pdf-annot-test-with-copy
+    (let* ((size (pdf-info-pagesize 1))
+           ;; Whole points, which the server keeps as they are, across
+           ;; the lines of text.
+           (markup-edges
+            (mapcar (lambda (e)
+                      (list (/ (nth 0 e) (float (car size)))
+                            (/ (nth 1 e) (float (cdr size)))
+                            (/ (nth 2 e) (float (car size)))
+                            (/ (nth 3 e) (float (cdr size)))))
+                    '((100 103 300 117) (100 117 200 131))))
+           (again (pdf-annot--table-push-add
+                   `((page . 1) (type . highlight)
+                     (markup-edges . ,markup-edges)))))
+      (should (cl-every (lambda (given read)
+                          (cl-every (lambda (x y) (< (abs (- x y)) 1e-5))
+                                    given read))
+                        markup-edges
+                        (alist-get 'markup-edges again))))))
+
 ;;; Auto-save
 
 ;; Emacs 28 added this variable.  Declared here, a `let' of it reaches

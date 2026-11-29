@@ -998,6 +998,11 @@ xpoppler_annot_text_state_string (PopplerAnnotTextState state)
  *
  * @return selection_style for valid styles, otherwise POPPLER_SELECTION_GLYPH.
  */
+/* The selection style of `addannot' with which each markup region is
+   stored as given, not as the text selected in it.  It is outside the
+   range of PopplerSelectionStyle. */
+#define SELECTION_STYLE_EXACT 3
+
 static PopplerSelectionStyle
 xpoppler_validate_selection_style (int selection_style)
 {
@@ -1689,6 +1694,8 @@ annotation_markup_append_text_region (PopplerPage *page,
  * @param doc The document for which to create it.
  * @param type The type of the annotation.
  * @param selection_style The selection style.
+ * @param exact Whether the markup regions in REST are stored as given,
+ *              instead of as the text selected in them.
  * @param r The rectangle where annotation will end up on the page.
  *
  * @return The new annotation, or NULL, if the annotation type is
@@ -1697,8 +1704,8 @@ annotation_markup_append_text_region (PopplerPage *page,
 static PopplerAnnot*
 annotation_new (const epdfinfo_t *ctx, document_t *doc, PopplerPage *page,
                 const char *type, PopplerSelectionStyle selection_style,
-                PopplerRectangle *r, const command_arg_t *rest,
-                char **error_msg)
+                gboolean exact, PopplerRectangle *r,
+                const command_arg_t *rest, char **error_msg)
 {
 
   PopplerAnnot *a = NULL;
@@ -1744,7 +1751,24 @@ annotation_new (const epdfinfo_t *ctx, document_t *doc, PopplerPage *page,
                                            ARG_EDGES, error_msg));
       rr->x1 *= width; rr->x2 *= width;
       rr->y1 *= height; rr->y2 *= height;
-      annotation_markup_append_text_region (page, selection_style, rr, garray);
+      if (exact)
+        {
+          PopplerQuadrilateral q;
+
+          q.p1.x = rr->x1;
+          q.p1.y = height - rr->y1;
+          q.p2.x = rr->x2;
+          q.p2.y = height - rr->y1;
+          q.p4.x = rr->x2;
+          q.p4.y = height - rr->y2;
+          q.p3.x = rr->x1;
+          q.p3.y = height - rr->y2;
+
+          g_array_append_val (garray, q);
+        }
+      else
+        annotation_markup_append_text_region (page, selection_style, rr,
+                                              garray);
     }
   cerror_if_not (garray->len > 0, error_msg, "%s",
                  "Unable to create empty markup annotation");
@@ -3008,6 +3032,7 @@ cmd_addannot (const epdfinfo_t *ctx, const command_arg_t *args)
   gint pn = args[1].value.natnum;
   const char *type_string = args[2].value.string;
   int selection_style = args[3].value.natnum;
+  gboolean exact;
   PopplerRectangle r = args[4].value.rectangle;
   int i;
   PopplerPage *page = NULL;
@@ -3020,6 +3045,7 @@ cmd_addannot (const epdfinfo_t *ctx, const command_arg_t *args)
   gdouble y2;
   char *error_msg = NULL;
 
+  exact = selection_style == SELECTION_STYLE_EXACT;
   selection_style = xpoppler_validate_selection_style (selection_style);
   page = poppler_document_get_page (doc->pdf, pn - 1);
   perror_if_not (page, "Unable to get page %d", pn);
@@ -3034,8 +3060,8 @@ cmd_addannot (const epdfinfo_t *ctx, const command_arg_t *args)
   r.y2 = height - r.y1;
   r.y1 = height - y2;
 
-  pa = annotation_new (ctx, doc, page, type_string, selection_style, &r, &args[5],
-                       &error_msg);
+  pa = annotation_new (ctx, doc, page, type_string, selection_style, exact,
+                       &r, &args[5], &error_msg);
   perror_if_not (pa, "Creating annotation failed: %s",
                  error_msg ? error_msg : "Reason unknown");
   amap = poppler_annot_mapping_new ();

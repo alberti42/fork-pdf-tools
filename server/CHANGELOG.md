@@ -17,6 +17,15 @@ changes the server.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-29
+
+### Added
+
+- `addannot` takes the selection style 3, exact: each markup region is
+  stored as given, not as the text selected in it.  The text selected in
+  the markup edges read back from a document can reach the line above or
+  below, so an annotation added again from them moved by a line.
+
 ## [1.2.1] - 2026-11-27
 
 ### Fixed

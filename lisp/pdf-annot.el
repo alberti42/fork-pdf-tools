@@ -670,7 +670,9 @@ markup annotation, not its edges, which follow its markup edges."
       server)))
 
 (defun pdf-annot--table-push-add (a)
-  "Add annotation A to the server's document, and return it as added."
+  "Add annotation A to the server's document, and return it as added.
+Its markup edges are stored as they are: selecting the text in them
+again would give other edges, a line higher or lower."
   (let* ((markup-edges (alist-get 'markup-edges a))
          (new (apply #'pdf-info-addannot
                      (alist-get 'page a)
@@ -678,7 +680,7 @@ markup annotation, not its edges, which follow its markup edges."
                          (apply #'pdf-util-edges-union markup-edges)
                        (alist-get 'edges a))
                      (alist-get 'type a)
-                     nil nil
+                     'exact nil
                      markup-edges)))
     (pdf-annot--table-push-properties a (alist-get 'id new))))
 
