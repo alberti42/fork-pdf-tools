@@ -336,6 +336,84 @@ and redisplay would then scroll the window to page 1."
               (should (= (window-point win) (pdf-roll-page-to-pos 2))))))
       (kill-buffer pdf))))
 
+;;; Text terminal
+
+(defun pdf-roll-test--own-overlays (window)
+  "Return the categories of the overlays of `pdf-roll' WINDOW has."
+  (let (categories)
+    (dolist (ov (overlays-in (point-min) (point-max)))
+      (when (and (eq (overlay-get ov 'window) window)
+                 (memq (overlay-get ov 'category)
+                       '(pdf-roll pdf-roll-margin pdf-roll-text-terminal)))
+        (push (overlay-get ov 'category) categories)))
+    categories))
+
+(ert-deftest pdf-roll-text-terminal-shows-the-message-and-no-page ()
+  "A window that cannot display images shows the message over the buffer.
+It has no overlay of a page or a margin, and asks the server for no page."
+  (pdf-test-with-test-pdf
+    (let ((window (selected-window))
+          (pdf-roll--window-images-p-function (lambda (_window) nil))
+          rendered)
+      (cl-letf (((symbol-function 'pdf-info-renderpage)
+                 (lambda (&rest _) (setq rendered t))))
+        (set-window-buffer window (current-buffer))
+        (pdf-view-mode)
+        (pdf-roll-pre-redisplay window)
+        (should (equal '(pdf-roll-text-terminal)
+                       (pdf-roll-test--own-overlays window)))
+        (let ((ov (pdf-roll--pos-overlay 1 window 'pdf-roll-text-terminal)))
+          (should (equal (point-min) (overlay-start ov)))
+          (should (equal (point-max) (overlay-end ov)))
+          (should (equal "PDF preview is not supported in a text terminal."
+                         (get-char-property 1 'display window))))
+        ;; The text is the one a window that can display images draws on.
+        (should (equal (1- (* 4 (pdf-cache-number-of-pages))) (buffer-size)))
+        (pdf-roll-pre-redisplay window)
+        (should (equal '(pdf-roll-text-terminal)
+                       (pdf-roll-test--own-overlays window)))
+        (should-not rendered)))))
+
+(ert-deftest pdf-roll-text-terminal-and-graphic-window-on-one-buffer ()
+  "Each window shows the buffer as it can, whichever showed it first.
+The window that cannot display images keeps the text, and the other
+draws its pages on it; the message is deleted with its window."
+  (pdf-test-with-test-pdf
+    (save-window-excursion
+      (delete-other-windows)
+      (let* ((window-min-height 1)
+             (terminal (selected-window))
+             (graphic (split-window terminal))
+             (pdf-roll--window-images-p-function
+              (lambda (window) (not (eq window terminal))))
+             (pdf-view-render-asynchronously nil))
+        (cl-letf (((symbol-function 'pdf-view-create-page)
+                   (lambda (&rest _) '(image :type png)))
+                  ((symbol-function 'image-display-size)
+                   (lambda (&rest _) '(10 . 20)))
+                  ((symbol-function 'pdf-view-displayed-page-size)
+                   (lambda (&rest _) '(10 . 20))))
+          (set-window-buffer terminal (current-buffer))
+          (pdf-view-mode)
+          (pdf-roll-pre-redisplay terminal)
+          (set-window-buffer graphic (current-buffer))
+          (pdf-roll-pre-redisplay graphic)
+          (let ((pages (pdf-cache-number-of-pages)))
+            (should (equal (* 2 pages)
+                           (length (pdf-roll-test--own-overlays graphic))))
+            (should (pdf-roll-page-overlay pages graphic)))
+          (should (equal '(pdf-roll-text-terminal)
+                         (pdf-roll-test--own-overlays terminal)))
+          (should-not (stringp (get-char-property 1 'display graphic)))
+          ;; The next window set up deletes the overlays of dead windows.
+          (delete-window terminal)
+          (let ((another (split-window graphic)))
+            (set-window-buffer another (current-buffer))
+            (pdf-roll-pre-redisplay another)
+            (should-not (pdf-roll-test--own-overlays terminal))
+            (should (pdf-roll-page-overlay 1 another))
+            (should (pdf-roll-page-overlay 1 graphic))))))))
+
 ;;; Provide
 
 (provide 'pdf-roll-test)

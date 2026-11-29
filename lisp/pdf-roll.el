@@ -27,6 +27,9 @@
 (put 'pdf-roll 'display '(space :width 25 :height 1000))
 (put 'pdf-roll 'evaporate t)
 (put 'pdf-roll-margin 'evaporate t)
+(put 'pdf-roll-text-terminal 'evaporate t)
+(put 'pdf-roll-text-terminal 'display
+     "PDF preview is not supported in a text terminal.")
 
 ;;; Custom Variables
 (defgroup pdf-roll nil
@@ -52,6 +55,17 @@
   "Local variable that tracks window, point and vscroll to handle changes.")
 
 (defvar pdf-view-single-page-mode)
+
+(defvar pdf-roll--window-images-p-function
+  (lambda (window) (display-images-p (window-frame window)))
+  "Function of a window that returns non-nil if it can display images.
+The tests run in batch, where no window can, and set it to a function
+that always returns t.")
+
+(defun pdf-roll-window-images-p (window)
+  "Return non-nil if WINDOW can display the images of the pages.
+A window of a text terminal cannot."
+  (funcall pdf-roll--window-images-p-function window))
 
 (defvar pdf-roll--delay-revert nil
   "Non-nil while a page render is waiting on the epdfinfo process.
@@ -260,47 +274,53 @@ before it is drawn shows no text of the buffer."
 
 ;;; State Management
 (defun pdf-roll-new-window-function (&optional win)
-  "Setup image roll in a new window WIN.
-If the buffer is newly created, then it does not contain any
-overlay and this function erases the buffer contents, after which
-it inserts empty spaces that each hold a overlay. If the buffer
-already has overlays (i.e. a second or subsequent window is
-created), the function simply copies the overlays and adds the
-new window as window overlay-property to each overlay.
-
-This function should be added to pdf-roll (continuous scroll)
-minor mode commands, after erasing the buffer to create the
-overlays."
+  "Set up window WIN to show the pages of the buffer.
+If the buffer does not hold the text of `pdf-roll' yet, erase it and
+insert a space for each page and for the margin below it, with a
+newline after each space but the last.  This text is the same for every
+window.  Then give WIN its own overlays on it: if WIN can display
+images, an overlay for each page and each margin; if not, as in a text
+terminal, one overlay over the whole buffer that says the preview is
+not supported.  Delete the overlays of the windows no longer live."
   (setq win (or (and (windowp win) win) (selected-window)))
-  (if (not (cl-find-if #'pdf-roll--own-overlay-p (overlays-at 1)))
-      (let ((pages (pdf-cache-number-of-pages))
-            (inhibit-read-only t))
-        (erase-buffer)
-        (setq pdf-roll--state (list t))
-        (dotimes (i (* 2 pages))
-          (insert " ")
-          (let ((o (make-overlay (1- (point)) (point))))
-            (overlay-put o 'category (if (eq 0 (mod i 2)) 'pdf-roll 'pdf-roll-margin))
-            (overlay-put o 'window win))
-          (insert "\n"))
-        (delete-char -1)
-        (set-buffer-modified-p nil)
-        (pdf-roll--display-placeholders win))
-    (unless (pdf-roll-page-overlay 1 win)
-      (dotimes (i (/ (point-max) 2))
-        (let ((prototype (cl-find-if #'pdf-roll--own-overlay-p
-                                     (overlays-at (1+ (* 2 i))))))
-          (when prototype
-            (overlay-put (copy-overlay prototype) 'window win))))
-      (dolist (win-st pdf-roll--state)
-        (when-let* ((win-old (car-safe win-st))
-                   ((not (window-live-p win-old))))
-          (remove-overlays (point-min) (point-max) 'window win-old)))
-      (cl-callf2 cl-delete-if-not #'window-live-p pdf-roll--state :key #'car-safe)
-      (pdf-roll--display-placeholders win)))
+  (unless (get-text-property 1 'pdf-roll-text)
+    (let ((pages (pdf-cache-number-of-pages))
+          (inhibit-read-only t))
+      (erase-buffer)
+      (setq pdf-roll--state (list t))
+      (dotimes (_ (* 2 pages))
+        (insert (propertize " " 'pdf-roll-text t) "\n"))
+      (delete-char -1)
+      (set-buffer-modified-p nil)))
+  (cond
+   ((not (pdf-roll-window-images-p win))
+    (unless (pdf-roll--pos-overlay 1 win 'pdf-roll-text-terminal)
+      (let ((o (make-overlay (point-min) (point-max))))
+        (overlay-put o 'category 'pdf-roll-text-terminal)
+        (overlay-put o 'window win))
+      ;; An entry in the state, so that the overlay is deleted with the
+      ;; window, below.
+      (setf (alist-get win pdf-roll--state) nil)
+      (pdf-roll--delete-dead-window-overlays)))
+   ((not (pdf-roll-page-overlay 1 win))
+    (dotimes (i (/ (1+ (buffer-size)) 2))
+      (let ((o (make-overlay (1+ (* 2 i)) (+ 2 (* 2 i)))))
+        (overlay-put o 'category (if (eq 0 (mod i 2)) 'pdf-roll 'pdf-roll-margin))
+        (overlay-put o 'window win)))
+    (pdf-roll--delete-dead-window-overlays)
+    (pdf-roll--display-placeholders win)))
   ;; initial `pdf-roll-redisplay' needs to know which page(s) to display
   (cl-callf or (pdf-view-current-page win) 1)
   (cl-callf or (image-mode-window-get 'vscroll win) 0))
+
+(defun pdf-roll--delete-dead-window-overlays ()
+  "Delete the overlays of the windows in the state that are no longer live.
+Remove those windows from the state."
+  (dolist (win-st pdf-roll--state)
+    (when-let* ((win-old (car-safe win-st))
+                ((not (window-live-p win-old))))
+      (remove-overlays (point-min) (point-max) 'window win-old)))
+  (cl-callf2 cl-delete-if-not #'window-live-p pdf-roll--state :key #'car-safe))
 
 (defun pdf-roll-redisplay (&optional window)
   "Analogue of `pdf-view-redisplay' for WINDOW.
@@ -335,7 +355,19 @@ scrolled at all."
 
 (defun pdf-roll-pre-redisplay (win)
   "Handle modifications to the state in window WIN.
-It should be added to `pre-redisplay-functions' buffer locally."
+It should be added to `pre-redisplay-functions' buffer locally.
+A window that cannot display images, as in a text terminal, shows the
+message of `pdf-roll-new-window-function' at the top, and draws no page."
+  (if (pdf-roll-window-images-p win)
+      (pdf-roll--pre-redisplay-pages win)
+    (with-demoted-errors "Error in image roll pre-redisplay: %S"
+      (pdf-roll-new-window-function win)
+      (set-window-vscroll win 0 t)
+      (set-window-start win (point-min) t)
+      (set-window-point win (point-min)))))
+
+(defun pdf-roll--pre-redisplay-pages (win)
+  "Draw the pages window WIN shows, for `pdf-roll-pre-redisplay'."
   (with-demoted-errors "Error in image roll pre-redisplay: %S"
     (unless (pdf-roll-page-overlay 1 win)
       (pdf-roll-new-window-function win))
