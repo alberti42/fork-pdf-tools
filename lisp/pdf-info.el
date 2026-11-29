@@ -95,7 +95,7 @@
   "Filename of the epdfinfo executable."
   :type 'file)
 
-(defconst pdf-info-epdfinfo-version "1.2.1"
+(defconst pdf-info-epdfinfo-version "1.3.0"
   "The version of epdfinfo these Lisp files expect.
 
 It is a version in Semantic Versioning 2.0.0, equal to
@@ -1713,11 +1713,13 @@ of this element in the tree."
   "SELECTION-STYLE is the smallest unit of the selected region.
 
 It must be one of glyph, word or line. If it is none of these, we
-fallback to glyph."
+fallback to glyph.  For `pdf-info-addannot' it may also be exact: each
+markup region is then stored as given, not as the text selected in it."
   (cl-case selection-style
     (glyph 0)
     (word 1)
     (line 2)
+    (exact 3)
     (t 0)))
 
 (defun pdf-info-gettext (page edges &optional selection-style
@@ -2035,6 +2037,11 @@ answer afterwards, and nil is returned, as for an asynchronous request."
                                &optional selection-style file-or-buffer
                                &rest markup-edges)
   "Add a new annotation to PAGE with EDGES of TYPE.
+
+The markup annotation stores, for each of MARKUP-EDGES, the text
+selected in it with SELECTION-STYLE, see `pdf-info--selection-style'.
+With SELECTION-STYLE exact it stores MARKUP-EDGES as given, e.g. the
+markup edges of an annotation read back from a document.
 
 FIXME: TYPE may be one of `text', `markup-highlight', ... .
 FIXME: -1 = 24
