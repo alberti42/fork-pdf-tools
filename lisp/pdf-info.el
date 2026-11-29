@@ -248,8 +248,8 @@ server, that it never ran.")
   "Check if the server should be working properly.
 
 Signal an error if some problem was found.  Message a
-confirmation, if INTERACTIVE-P is non-nil and no problems were
-found.
+confirmation, with the program and its version, if INTERACTIVE-P is
+non-nil and no problems were found.
 
 Returns nil."
   (interactive "p")
@@ -294,8 +294,22 @@ Returns nil."
         (when (file-exists-p tempdir)
           (delete-directory tempdir t)))))
   (when interactive-p
-    (message "The epdfinfo program appears to be working."))
+    (message "%s" (pdf-info--epdfinfo-working-message)))
   nil)
+
+(defun pdf-info--epdfinfo-working-message ()
+  "Return the message of `pdf-info-check-epdfinfo' for a working program.
+It names the program and its version, and the version these Lisp files
+expect if the program's is not one they work with."
+  (let ((version (pdf-info-epdfinfo-program-version)))
+    (format "The epdfinfo program %s, %s, appears to be working%s."
+            pdf-info-epdfinfo-program
+            (if version (concat "version " version)
+              "older than version 1.0.0")
+            (if (pdf-info-epdfinfo-version-problem version)
+                (format "; these Lisp files expect version %s"
+                        pdf-info-epdfinfo-version)
+              ""))))
 
 (defun pdf-info-epdfinfo-program-version ()
   "Return the version of `pdf-info-epdfinfo-program', as a string.

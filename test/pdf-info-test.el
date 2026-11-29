@@ -262,6 +262,18 @@ reports one it kills when its file was written over while it ran."
             (should (string-match-p "Killed" (cadr err)))))
       (delete-file program))))
 
+(ert-deftest pdf-info-check-epdfinfo-names-the-version ()
+  "Called interactively, it says which program it checked, its version,
+and the version expected if the program's does not do."
+  (let ((pdf-info-epdfinfo-version (pdf-info-epdfinfo-program-version)))
+    (should (equal (format "The epdfinfo program %s, version %s, appears \
+to be working."
+                           pdf-info-epdfinfo-program pdf-info-epdfinfo-version)
+                   (pdf-info--epdfinfo-working-message))))
+  (let ((pdf-info-epdfinfo-version "99.0.0"))
+    (should (string-suffix-p "working; these Lisp files expect version 99.0.0."
+                             (pdf-info--epdfinfo-working-message)))))
+
 ;; FIXME: Write me.
 ;; (ert-deftest pdf-info-getattachment-from-annot ()
 ;;   (pdf-test-with-test-pdf
