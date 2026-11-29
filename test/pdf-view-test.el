@@ -1134,3 +1134,22 @@ other packages do, it runs."
         (should (equal 1 (pdf-view-current-page))))
       (pdf-view-goto-page 2)
       (should (equal 2 (pdf-view-current-page))))))
+
+(ert-deftest pdf-view-sideways-keys-run-pdf-view-commands ()
+  "The keys that scroll sideways run commands that refuse a text terminal.
+The parent `image-mode-map' remaps them to image commands."
+  (pdf-test-with-test-pdf
+    (set-window-buffer (selected-window) (current-buffer))
+    (pdf-view-mode)
+    (dolist (pair '(("C-f" . pdf-view-forward-hscroll)
+                    ("<right>" . pdf-view-forward-hscroll)
+                    ("C-b" . pdf-view-backward-hscroll)
+                    ("<left>" . pdf-view-backward-hscroll)
+                    ("C-a" . pdf-view-bol)
+                    ("C-e" . pdf-view-eol)
+                    ("C-x <" . pdf-view-scroll-left)
+                    ("C-x >" . pdf-view-scroll-right)))
+      (should (eq (cdr pair) (key-binding (kbd (car pair)) nil nil))))
+    (let ((pdf-view--window-images-p-function (lambda (_window) nil)))
+      (should-error (call-interactively #'pdf-view-forward-hscroll)
+                    :type 'user-error))))

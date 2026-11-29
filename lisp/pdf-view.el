@@ -463,6 +463,16 @@ is the window to check.  SPEC nil reads no argument."
     (define-key map (kbd "M->")                 'pdf-view-last-page)
     (define-key map [remap end-of-buffer]       'pdf-view-last-page)
     (define-key map [remap goto-line] 'pdf-view-goto-page)
+    ;; Scrolling sideways: the parent `image-mode-map' remaps these to
+    ;; image commands, which these call after `pdf-view-assert-images'.
+    (define-key map [remap forward-char]  #'pdf-view-forward-hscroll)
+    (define-key map [remap right-char]    #'pdf-view-forward-hscroll)
+    (define-key map [remap backward-char] #'pdf-view-backward-hscroll)
+    (define-key map [remap left-char]     #'pdf-view-backward-hscroll)
+    (define-key map [remap move-beginning-of-line] #'pdf-view-bol)
+    (define-key map [remap move-end-of-line]       #'pdf-view-eol)
+    (define-key map [remap scroll-left]   #'pdf-view-scroll-left)
+    (define-key map [remap scroll-right]  #'pdf-view-scroll-right)
     (define-key map (kbd "M-g l")     'pdf-view-goto-label)
     ;; Undefined rather than unbound: the parent `image-mode-map' binds it
     ;; to `image-toggle-animation', which does nothing for a PDF.
@@ -1359,6 +1369,36 @@ displayed page number."
          (window-width))
       (window-pixel-width))) ; convert from pixel to character width
   (pdf-view-redisplay t))
+
+(defun pdf-view-forward-hscroll (&optional n)
+  "Scroll the page left by N columns, as `image-forward-hscroll' does."
+  (interactive (pdf-view-interactive "p"))
+  (image-forward-hscroll n))
+
+(defun pdf-view-backward-hscroll (&optional n)
+  "Scroll the page right by N columns, as `image-backward-hscroll' does."
+  (interactive (pdf-view-interactive "p"))
+  (image-backward-hscroll n))
+
+(defun pdf-view-bol (arg)
+  "Scroll to the left edge of the page, as `image-bol' does with ARG."
+  (interactive (pdf-view-interactive "p"))
+  (image-bol arg))
+
+(defun pdf-view-eol (arg)
+  "Scroll to the right edge of the page, as `image-eol' does with ARG."
+  (interactive (pdf-view-interactive "p"))
+  (image-eol arg))
+
+(defun pdf-view-scroll-left (&optional n)
+  "Scroll the page left by N columns, as `image-scroll-left' does."
+  (interactive (pdf-view-interactive "P"))
+  (image-scroll-left n))
+
+(defun pdf-view-scroll-right (&optional n)
+  "Scroll the page right by N columns, as `image-scroll-right' does."
+  (interactive (pdf-view-interactive "P"))
+  (image-scroll-right n))
 
 
 ;; * ================================================================== *
