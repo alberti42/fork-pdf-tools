@@ -5,6 +5,7 @@
 
 ** Fixes
 - Visiting a PDF whose annotations have a newer automatic save asks whether to recover them; it used to only warn, and the warning was easy to miss.  The next change of an annotation writes over the automatic save, and saving the PDF deletes it, so the changes in it were lost.  On no, =M-x pdf-annot-recover-unsaved= still recovers them until the next change.
+- ~pdf-annot-apply-unsaved~ and ~pdf-annot-recover-unsaved~ draw the changed pages again; they showed the images from before the changes until the pages were drawn for another reason.
 - =pdf-annot.el= loads =pdf-links.el=, whose functions ~pdf-annot-edit~ uses to pick an annotation.  Native compilation no longer warns that they are not known to be defined, and ~pdf-annot-edit~ works when =pdf-links= was not loaded yet.
 
 * Version 2.0.2

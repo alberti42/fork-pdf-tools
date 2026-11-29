@@ -789,9 +789,17 @@ not asked: BODY calls `pdf-annot--auto-save-ask'."
 whether to recover them; yes puts them back, and the file stays until
 the PDF is saved."
   (pdf-annot-test-after-emacs-died
+    ;; Images of the pages as they were before the recovery.
+    (dolist (page '(1 2 3 4))
+      (pdf-cache-put-image page 100 "png"))
     (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t)))
       (pdf-annot--auto-save-ask (current-buffer)))
     (should (equal unsaved (pdf-annot-test-unsaved)))
+    ;; The pages with changes are drawn again, not from those images.
+    (should-not (pdf-cache-get-image 1 100))
+    (should-not (pdf-cache-get-image 2 100))
+    (should-not (pdf-cache-get-image 3 100))
+    (should (pdf-cache-get-image 4 100))
     (should (buffer-modified-p))
     (should (file-exists-p file))
     (save-buffer)

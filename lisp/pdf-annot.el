@@ -997,23 +997,32 @@ them to %s? "
                                       from (buffer-name))))
           (user-error "Not applied")))
       (pdf-annot--table (current-buffer))
-      (let ((index (pdf-annot--table-index (pdf-info-getannots))))
-        (dolist (change (plist-get data :changes))
-          (pcase change
-            (`(added ,current)
-             (pdf-annot--table-push-add current))
-            (`(edited ,on-file ,current)
-             (let ((found (pdf-annot--table-take index on-file)))
-               (if found
-                   (pdf-annot--table-push-properties
-                    current (alist-get 'id found))
-                 (push change unplaced))))
-            (`(deleted ,on-file)
-             (let ((found (pdf-annot--table-take index on-file)))
-               (if found
-                   (pdf-info-delannot (alist-get 'id found))
-                 (push change unplaced)))))))
-      (pdf-view-redisplay t)
+      ;; The hooks clear the images of the changed pages from the cache
+      ;; and draw those pages again; a redisplay alone shows the cached
+      ;; images, without the changes.
+      (pdf-annot-with-atomic-modifications
+        (let ((index (pdf-annot--table-index (pdf-info-getannots))))
+          (dolist (change (plist-get data :changes))
+            (pcase change
+              (`(added ,current)
+               (pdf-annot-run-modified-hooks
+                :insert (pdf-annot-create
+                         (pdf-annot--table-push-add current))))
+              (`(edited ,on-file ,current)
+               (let ((found (pdf-annot--table-take index on-file)))
+                 (if found
+                     (pdf-annot-run-modified-hooks
+                      :change (pdf-annot-create
+                              (pdf-annot--table-push-properties
+                               current (alist-get 'id found))))
+                   (push change unplaced))))
+              (`(deleted ,on-file)
+               (let ((found (pdf-annot--table-take index on-file)))
+                 (if found
+                     (progn (pdf-info-delannot (alist-get 'id found))
+                            (pdf-annot-run-modified-hooks
+                             :delete (pdf-annot-create found)))
+                   (push change unplaced))))))))
       (if unplaced
           (message "%d of the changes found no annotation to change"
                    (length unplaced))
