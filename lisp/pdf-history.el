@@ -260,7 +260,7 @@ runs and the history would not hear about it."
 
 (defun pdf-history-backward (n)
   "Go N times backward in the history."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (cond
    ((and (> n 0)
          (pdf-history-end-of-history-p))
@@ -278,12 +278,12 @@ runs and the history would not hear about it."
 
 (defun pdf-history-forward (n)
   "Go N times forward in the history."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (pdf-history-backward (- n)))
 
 (defun pdf-history-goto (n)
   "Go to item N in the history."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (when (null pdf-history-stack)
     (error "The history is empty"))
   (cond

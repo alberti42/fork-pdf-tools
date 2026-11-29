@@ -317,7 +317,7 @@ and when `mode-line-percent-position' is nil."
 
 (defun pdf-misc-popup-context-menu (_event)
   "Popup a context menu at position."
-  (interactive "@e")
+  (interactive (pdf-view-interactive "@e"))
   (popup-menu
    (cons 'keymap
          (cddr (or (lookup-key pdf-misc-menu-bar-minor-mode-map

@@ -198,8 +198,9 @@ sufficient number of characters have been read, the corresponding
 link's link is invoked.  Additionally, SPC may be used to
 scroll the current page."
   (interactive
-   (list (or (pdf-links-read-link-action "Activate link (SPC scrolls): ")
-             (error "No link selected"))))
+   (progn (pdf-view-assert-images)
+          (list (or (pdf-links-read-link-action "Activate link (SPC scrolls): ")
+                    (error "No link selected")))))
   (let-alist link
     (cl-case .type
       ((goto-dest goto-remote)
@@ -313,7 +314,7 @@ See `pdf-links-action-perform' for the interface."
       (nreverse keys))))
 
 (defun pdf-links-isearch-link ()
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (let* (quit-p
          (isearch-mode-end-hook
           (cons (lambda nil

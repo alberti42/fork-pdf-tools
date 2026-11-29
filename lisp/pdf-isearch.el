@@ -456,7 +456,7 @@ there was no previous search, this function returns t."
 
 (defun pdf-isearch-sync-backward ()
   "Visit the source of the beginning of the current match."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (pdf-util-assert-pdf-window)
   (unless pdf-isearch-current-match
     (user-error "No current or recent match"))

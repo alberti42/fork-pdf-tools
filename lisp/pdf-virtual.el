@@ -36,6 +36,7 @@
 (require 'pdf-util)
 
 (declare-function pdf-view-mode "pdf-view.el")
+(declare-function pdf-view-interactive "pdf-view.el")
 
 ;; * ================================================================== *
 ;; * Variables
@@ -604,7 +605,7 @@ cannot change annotations.  Return immediately, as
          (1- (pdf-view-current-page window)))))
 
 (defun pdf-virtual-buffer-forward-file (&optional n interactive-p)
-  (interactive "p\np")
+  (interactive (pdf-view-interactive "p\np"))
   (pdf-virtual-view-window-assert-p)
   (let* ((pn (pdf-view-current-page))
          (pages (pdf-virtual-document-page-array
@@ -636,7 +637,7 @@ cannot change annotations.  Return immediately, as
     n))
 
 (defun pdf-virtual-buffer-backward-file (&optional n interactive-p)
-  (interactive "p\np")
+  (interactive (pdf-view-interactive "p\np"))
   (pdf-virtual-buffer-forward-file (- (or n 1)) interactive-p))
 
 

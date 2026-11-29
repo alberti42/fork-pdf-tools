@@ -274,7 +274,7 @@ Has no effect if `pdf-sync-backward-use-heuristic' is nil."
 
 (defun pdf-sync-backward-search-mouse (ev)
   "Go to the source corresponding to position at event EV."
-  (interactive "@e")
+  (interactive (pdf-view-interactive "@e"))
   (let* ((posn (event-start ev))
          (image (posn-image posn))
          (xy (posn-object-x-y posn)))
@@ -510,7 +510,7 @@ character.
 
 This function is meant to be put on `pdf-sync-backward-hook', when
 word-level searching is desired."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (unless (or (looking-at "\\b\\w")
               (not (looking-back "\\w" (1- (point)))))
     (backward-word)))

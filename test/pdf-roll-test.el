@@ -353,7 +353,7 @@ and redisplay would then scroll the window to page 1."
 It has no overlay of a page or a margin, and asks the server for no page."
   (pdf-test-with-test-pdf
     (let ((window (selected-window))
-          (pdf-roll--window-images-p-function (lambda (_window) nil))
+          (pdf-view--window-images-p-function (lambda (_window) nil))
           rendered)
       (cl-letf (((symbol-function 'pdf-info-renderpage)
                  (lambda (&rest _) (setq rendered t))))
@@ -384,7 +384,7 @@ draws its pages on it; the message is deleted with its window."
       (let* ((window-min-height 1)
              (terminal (selected-window))
              (graphic (split-window terminal))
-             (pdf-roll--window-images-p-function
+             (pdf-view--window-images-p-function
               (lambda (window) (not (eq window terminal))))
              (pdf-view-render-asynchronously nil))
         (cl-letf (((symbol-function 'pdf-view-create-page)

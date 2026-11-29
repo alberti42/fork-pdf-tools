@@ -50,8 +50,8 @@
 ;; In batch no window can display images, and a window that cannot shows
 ;; no page (see `pdf-roll-pre-redisplay').  The tests take every window
 ;; as one that can, except the tests of the text terminal.
-(with-eval-after-load 'pdf-roll
-  (setq pdf-roll--window-images-p-function (lambda (_window) t)))
+(with-eval-after-load 'pdf-view
+  (setq pdf-view--window-images-p-function (lambda (_window) t)))
 
 ;; FIXME: Move functions to new, loadable file.
 ;; Fake skipped as accepted failures if skip-unless is not available.

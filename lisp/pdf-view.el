@@ -400,6 +400,39 @@ in the document the server has under this name.")
 
 
 ;; * ================================================================== *
+;; * Windows that cannot display images
+;; * ================================================================== *
+
+(defvar pdf-view--window-images-p-function
+  (lambda (window) (display-images-p (window-frame window)))
+  "Function of a window that returns non-nil if it can display images.
+The tests run in batch, where no window can, and set it to a function
+that always returns t.")
+
+(defun pdf-view-window-images-p (window)
+  "Return non-nil if WINDOW can display the images of the pages.
+A window of a text terminal cannot."
+  (funcall pdf-view--window-images-p-function window))
+
+(defun pdf-view-assert-images ()
+  "Signal a `user-error' if the selected window cannot display the pages.
+A window of a text terminal cannot.  The commands that need the pages
+call this in their `interactive' form, which runs when the user runs
+the command, by a key or by \\[execute-extended-command], and not when
+Lisp calls it as a function."
+  (unless (pdf-view-window-images-p (selected-window))
+    (user-error "PDF preview is not supported in a text terminal")))
+
+(defun pdf-view-interactive (spec)
+  "Read the arguments of the `interactive' string SPEC, and return them.
+Then call `pdf-view-assert-images'.  The arguments are read first
+because \"@\" in SPEC selects the window of the mouse event, and that
+is the window to check.  SPEC nil reads no argument."
+  (prog1 (advice-eval-interactive-spec spec)
+    (pdf-view-assert-images)))
+
+
+;; * ================================================================== *
 ;; * Major Mode
 ;; * ================================================================== *
 
@@ -1070,7 +1103,7 @@ saved yet."
 
 Choose the larger of PDF's height and width, and fits that
 dimension to window."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (setq pdf-view-display-size 'fit-page)
   (image-set-window-vscroll 0)
   (image-set-window-hscroll 0)
@@ -1078,14 +1111,14 @@ dimension to window."
 
 (defun pdf-view-fit-height-to-window ()
   "Fit PDF height to window."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (setq pdf-view-display-size 'fit-height)
   (image-set-window-vscroll 0)
   (pdf-view-redisplay t))
 
 (defun pdf-view-fit-width-to-window ()
   "Fit PDF size to window."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (setq pdf-view-display-size 'fit-width)
   (image-set-window-hscroll 0)
   (pdf-view-redisplay t))
@@ -1098,7 +1131,8 @@ When called interactively, uses the value of
 
 For example, (pdf-view-enlarge 1.25) increases size by 25%."
   (interactive
-   (list (float pdf-view-resize-factor)))
+   (progn (pdf-view-assert-images)
+          (list (float pdf-view-resize-factor))))
   (let* ((size (pdf-view-image-size))
          (pagesize (pdf-cache-pagesize
                     (pdf-view-current-page)))
@@ -1116,12 +1150,13 @@ When called interactively, uses the value of
 
 For example, (pdf-view-shrink 1.25) decreases size by 20%."
   (interactive
-   (list (float pdf-view-resize-factor)))
+   (progn (pdf-view-assert-images)
+          (list (float pdf-view-resize-factor))))
   (pdf-view-enlarge (/ 1.0 factor)))
 
 (defun pdf-view-scale-reset ()
   "Reset PDF to its default set."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (setq pdf-view-display-size 1.0)
   (pdf-view-redisplay t))
 
@@ -1134,7 +1169,8 @@ For example, (pdf-view-shrink 1.25) decreases size by 20%."
 When called interactively, angle defaults to 90.  Moreover, if
 called interactively with a prefix argument, then rotate
 anti-clockwise."
-  (interactive (list (if current-prefix-arg -90 90)))
+  (interactive (progn (pdf-view-assert-images)
+                      (list (if current-prefix-arg -90 90))))
   (setq-local pdf-view--current-rotation
               (mod (+ (or pdf-view--current-rotation 0)
                       angle)
@@ -1155,9 +1191,10 @@ anti-clockwise."
 If optional parameter WINDOW, go to PAGE in all `pdf-view'
 windows."
   (interactive
-   (list (if current-prefix-arg
-             (prefix-numeric-value current-prefix-arg)
-           (read-number "Page: "))))
+   (progn (pdf-view-assert-images)
+          (list (if current-prefix-arg
+                    (prefix-numeric-value current-prefix-arg)
+                  (read-number "Page: ")))))
   (unless (and (>= page 1)
                (<= page (pdf-cache-number-of-pages)))
     (error "No such page: %d" page))
@@ -1189,7 +1226,7 @@ windows."
   "View the next page in the PDF.
 
 Optional parameter N moves N pages forward."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (pdf-view-goto-page (+ (pdf-view-current-page)
                          (or n 1))))
 
@@ -1197,14 +1234,14 @@ Optional parameter N moves N pages forward."
   "View the previous page in the PDF.
 
 Optional parameter N moves N pages backward."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (pdf-view-next-page (- (or n 1))))
 
 (defun pdf-view-page-down (&optional n)
   "Scroll down `pdf-view-page-key-lines' lines, N times.
 In `pdf-view-single-page-mode', or if that option is nil, go to the
 next page instead, as `pdf-view-next-page-command' does."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (if (or pdf-view-single-page-mode (null pdf-view-page-key-lines))
       (let ((current-prefix-arg n))
         (call-interactively #'pdf-view-next-page-command))
@@ -1214,7 +1251,7 @@ next page instead, as `pdf-view-next-page-command' does."
   "Scroll up `pdf-view-page-key-lines' lines, N times.
 In `pdf-view-single-page-mode', or if that option is nil, go to the
 previous page instead, as `pdf-view-previous-page-command' does."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (if (or pdf-view-single-page-mode (null pdf-view-page-key-lines))
       (let ((current-prefix-arg n))
         (call-interactively #'pdf-view-previous-page-command))
@@ -1228,7 +1265,7 @@ Optional parameter N moves N pages forward.
 This command is a wrapper for `pdf-view-next-page' that will
 indicate to the user if they are on the last page and more."
   (declare (interactive-only pdf-view-next-page))
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (unless n (setq n 1))
   (when (> (+ (pdf-view-current-page) n)
            (pdf-cache-number-of-pages))
@@ -1260,18 +1297,18 @@ Optional parameter N moves N pages backward.
 
 This command is a wrapper for `pdf-view-previous-page'."
   (declare (interactive-only pdf-view-previous-page))
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (with-no-warnings
     (pdf-view-next-page-command (- (or n 1)))))
 
 (defun pdf-view-first-page ()
   "View the first page."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (pdf-view-goto-page 1))
 
 (defun pdf-view-last-page ()
   "View the last page."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (pdf-view-goto-page (pdf-cache-number-of-pages)))
 
 (define-obsolete-function-alias 'pdf-view-scroll-up-or-next-page
@@ -1289,8 +1326,9 @@ This command is a wrapper for `pdf-view-previous-page'."
 Usually, the label of a document's page is the same as its
 displayed page number."
   (interactive
-   (list (let ((labels (pdf-info-pagelabels)))
-           (completing-read "Goto label: " labels nil t))))
+   (progn (pdf-view-assert-images)
+          (list (let ((labels (pdf-info-pagelabels)))
+                  (completing-read "Goto label: " labels nil t)))))
   (let ((index (cl-position label (pdf-info-pagelabels) :test 'equal)))
     (unless index
       (error "No such label: %s" label))
@@ -1298,7 +1336,7 @@ displayed page number."
 
 (defun pdf-view-center-in-window ()
   "Center PDF in window horizontally."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (image-set-window-hscroll
    (/ (* (- (car (pdf-view-image-size))
             (window-pixel-width))
@@ -1308,13 +1346,13 @@ displayed page number."
 
 (defun pdf-view-align-left ()
   "Align left edge of pdf with left edge of window."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (image-set-window-hscroll 0)
   (pdf-view-redisplay t))
 
 (defun pdf-view-align-right ()
   "Align right edge of pdf with right edge of window."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (image-set-window-hscroll
    (/ (* (- (car (pdf-view-image-size))
             (window-pixel-width))
@@ -1347,7 +1385,7 @@ X, Y, WIDTH and HEIGHT should be relative coordinates, i.e. in
 Set the slice by pressing `mouse-1' at its top-left corner and
 dragging it to its bottom-right corner.  See also
 `pdf-view-set-slice' and `pdf-view-reset-slice'."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (let ((size (pdf-view-image-size))
         x y w h done)
     (while (not done)
@@ -1386,7 +1424,7 @@ much more accurate than could be done manually using
 `pdf-view-set-slice-using-mouse'.
 
 See also `pdf-view-bounding-box-margin'."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (let* ((bb (pdf-cache-boundingbox (pdf-view-current-page window)))
          (slice (pdf-view--bounding-box-to-slice bb)))
     (apply 'pdf-view-set-slice
@@ -1412,7 +1450,7 @@ Returns a list (LEFT TOP RIGHT BOTTOM)."
 
 WINDOW specifies which document to use; defaults to `selected-window'.
 A margin is added from `pdf-view-bounding-box-margin'."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (let* ((bb (pdf-document-common-bounding-box))
          (slice (pdf-view--bounding-box-to-slice bb)))
     (when window
@@ -1427,7 +1465,7 @@ WINDOW defaults to `selected-window' if not provided.
 
 After calling this function the whole page will be visible
 again."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (when (pdf-view-current-slice window)
     (setf (pdf-view-current-slice window) nil)
     (pdf-view-redisplay window))
@@ -2096,7 +2134,7 @@ a page that still shows a document since closed, see
 
 (defun pdf-view-mouse-extend-region (event)
   "Extend the currently active region with mouse event EVENT."
-  (interactive "@e")
+  (interactive (pdf-view-interactive "@e"))
   (pdf-view-mouse-set-region
    event t pdf-view--have-rectangle-region))
 
@@ -2107,7 +2145,7 @@ EVENT is the mouse event.
 
 This is more useful for commands like
 `pdf-view-extract-region-image'."
-  (interactive "@e")
+  (interactive (pdf-view-interactive "@e"))
   (pdf-view-mouse-set-region event nil t))
 
 (defun pdf-view-display-region (&optional region rectangle-p selection-style)
@@ -2134,7 +2172,7 @@ This is more useful for commands like
 
 (defun pdf-view-kill-ring-save ()
   "Copy the region to the `kill-ring'."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (pdf-view-assert-active-region)
   (let* ((txt (pdf-view-active-region-text)))
     (pdf-view-deactivate-region)
@@ -2142,7 +2180,7 @@ This is more useful for commands like
 
 (defun pdf-view-mark-whole-page ()
   "Mark the whole page."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (pdf-view-deactivate-region)
   (setq pdf-view-active-region
         (cons (pdf-view-current-page) (list (list 0 0 1 1))))
@@ -2178,9 +2216,10 @@ by joining them horizontally.  For this operation (and this only)
 the `convert' program is used."
 
   (interactive
-   (list (if (pdf-view-active-region-p)
-             (pdf-view-active-region t)
-           `(,(pdf-view-current-page) (0 0 1 1)))))
+   (progn (pdf-view-assert-images)
+          (list (if (pdf-view-active-region-p)
+                    (pdf-view-active-region t)
+                  `(,(pdf-view-current-page) (0 0 1 1))))))
   (unless page
     (setq page (car regions)))
   (unless size
@@ -2412,8 +2451,9 @@ This macro may not work as desired when it is nested.  See also
 
 See also `point-to-register'."
   (interactive
-   (list (pdf-view-with-register-alist
-           (register-read-with-preview "Position to register: "))))
+   (progn (pdf-view-assert-images)
+          (list (pdf-view-with-register-alist
+                 (register-read-with-preview "Position to register: ")))))
   (pdf-view-with-register-alist
     (set-register register (pdf-view-registerv-make))))
 
@@ -2423,14 +2463,15 @@ See also `point-to-register'."
 
 Optional parameter DELETE is defined as in `jump-to-register'."
   (interactive
-   (pdf-view-with-register-alist
-     (list
-      (register-read-with-preview "Jump to register: ")
-      current-prefix-arg
-      (and (or pdf-view-use-dedicated-register
-               (local-variable-p 'register-alist))
-           (characterp last-command-event)
-           last-command-event))))
+   (progn (pdf-view-assert-images)
+          (pdf-view-with-register-alist
+           (list
+            (register-read-with-preview "Jump to register: ")
+            current-prefix-arg
+            (and (or pdf-view-use-dedicated-register
+                     (local-variable-p 'register-alist))
+                 (characterp last-command-event)
+                 last-command-event)))))
   (pdf-view-with-register-alist
     (let ((return-pos (and return-register
                            (pdf-view-registerv-make))))

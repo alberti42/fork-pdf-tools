@@ -1101,3 +1101,36 @@ The README tells how to set them from `pdf-view-mode-hook'."
         (save-buffer)
         (should-not (file-exists-p (concat (buffer-file-name) "~")))
         (kill-local-variable 'backup-inhibited)))))
+
+;;; Windows that cannot display images
+
+(ert-deftest pdf-view-commands-refuse-a-window-without-images ()
+  "A command that needs the pages stops with a `user-error' in a text terminal.
+It stops before it prompts, and changes nothing.  Called from Lisp, as
+other packages do, it runs."
+  (require 'pdf-annot)
+  (require 'pdf-links)
+  (require 'pdf-history)
+  (pdf-test-with-test-pdf
+    (set-window-buffer (selected-window) (current-buffer))
+    (pdf-view-mode)
+    (let ((pdf-view--window-images-p-function (lambda (_window) nil)))
+      ;; Commands whose `interactive' form reads no mouse event.
+      (dolist (command '(pdf-view-fit-page-to-window pdf-view-enlarge
+                         pdf-view-rotate pdf-view-goto-page
+                         pdf-view-next-page pdf-view-next-page-command
+                         pdf-view-goto-label pdf-view-kill-ring-save
+                         pdf-view-jump-to-register pdf-roll-goto-page
+                         pdf-roll-scroll-forward pdf-roll-scroll-screen-forward
+                         pdf-view-single-page-scroll-up
+                         pdf-annot-add-text-annotation
+                         pdf-annot-add-highlight-markup-annotation
+                         pdf-annot-edit pdf-links-action-perform
+                         pdf-history-backward))
+        (let ((err (should-error (call-interactively command)
+                                 :type 'user-error)))
+          (should (equal "PDF preview is not supported in a text terminal"
+                         (cadr err))))
+        (should (equal 1 (pdf-view-current-page))))
+      (pdf-view-goto-page 2)
+      (should (equal 2 (pdf-view-current-page))))))

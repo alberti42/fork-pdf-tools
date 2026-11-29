@@ -1771,7 +1771,7 @@ annotation at EVENT's start position.
 This function does not return until the operation is completed,
 i.e. a non mouse-movement event is read."
 
-  (interactive "@e")
+  (interactive (pdf-view-interactive "@e"))
   (pdf-util-assert-pdf-window (posn-window (event-start event)))
   (select-window (posn-window (event-start event)))
   (let* ((mpos (posn-object-x-y (event-start event)))
@@ -2002,11 +2002,12 @@ See also `pdf-annot-add-annotation'.
 Return the new annotation."
 
   (interactive
-   (let* ((posn (pdf-util-read-image-position
-                 "Click where a new text annotation should be added ..."))
-          (window (posn-window posn)))
-     (select-window window)
-     (list posn)))
+   (progn (pdf-view-assert-images)
+          (let* ((posn (pdf-util-read-image-position
+                        "Click where a new text annotation should be added ..."))
+                 (window (posn-window posn)))
+            (select-window window)
+            (list posn))))
   (pdf-util-assert-pdf-window)
   (when (posnp pos)
     (setq page (or page (1+ (/ (posn-point pos) 4))))
@@ -2041,7 +2042,7 @@ Return the new annotation."
   "Add a text annotation using the mouse.
 
 EV describes the captured mouse event."
-  (interactive "@e")
+  (interactive (pdf-view-interactive "@e"))
   (pdf-annot-add-text-annotation
    (if (eq (car-safe ev)
            'menu-bar)
@@ -2070,12 +2071,13 @@ See also `pdf-annot-add-annotation'.
 
 Return the new annotation."
   (interactive
-   (list (pdf-view-active-region t)
-         (let ((type (completing-read "Markup type (default highlight): "
-                                      '("squiggly" "highlight" "underline" "strike-out")
-                                      nil t)))
-           (if (equal type "") 'highlight (intern type)))
-         (pdf-annot-read-color)))
+   (progn (pdf-view-assert-images)
+          (list (pdf-view-active-region t)
+                (let ((type (completing-read "Markup type (default highlight): "
+                                             '("squiggly" "highlight" "underline" "strike-out")
+                                             nil t)))
+                  (if (equal type "") 'highlight (intern type)))
+                (pdf-annot-read-color))))
   (pdf-util-assert-pdf-window)
   (pdf-annot-add-annotation
    type
@@ -2097,7 +2099,8 @@ Return the new annotation."
 LIST-OF-EDGES defines the annotation boundary. COLOR defines the
 annotation color and PROPERTY-ALIST defines additional annotation
 properties. See also `pdf-annot-add-markup-annotation'."
-  (interactive (list (pdf-view-active-region t)))
+  (interactive (progn (pdf-view-assert-images)
+                      (list (pdf-view-active-region t))))
   (pdf-annot-add-markup-annotation list-of-edges 'squiggly color property-alist))
 
 (defun pdf-annot-add-underline-markup-annotation (list-of-edges
@@ -2107,7 +2110,8 @@ properties. See also `pdf-annot-add-markup-annotation'."
 LIST-OF-EDGES defines the annotation boundary. COLOR defines the
 annotation color and PROPERTY-ALIST defines additional annotation
 properties. See also `pdf-annot-add-markup-annotation'."
-  (interactive (list (pdf-view-active-region t)))
+  (interactive (progn (pdf-view-assert-images)
+                      (list (pdf-view-active-region t))))
   (pdf-annot-add-markup-annotation list-of-edges 'underline color property-alist))
 
 (defun pdf-annot-add-strikeout-markup-annotation (list-of-edges
@@ -2117,7 +2121,8 @@ properties. See also `pdf-annot-add-markup-annotation'."
 LIST-OF-EDGES defines the annotation boundary. COLOR defines the
 annotation color and PROPERTY-ALIST defines additional annotation
 properties. See also `pdf-annot-add-markup-annotation'."
-  (interactive (list (pdf-view-active-region t)))
+  (interactive (progn (pdf-view-assert-images)
+                      (list (pdf-view-active-region t))))
   (pdf-annot-add-markup-annotation list-of-edges 'strike-out color property-alist))
 
 (defun pdf-annot-add-highlight-markup-annotation (list-of-edges
@@ -2127,7 +2132,8 @@ properties. See also `pdf-annot-add-markup-annotation'."
 LIST-OF-EDGES defines the annotation boundary. COLOR defines the
 annotation color and PROPERTY-ALIST defines additional annotation
 properties. See also `pdf-annot-add-markup-annotation'."
-  (interactive (list (pdf-view-active-region t)))
+  (interactive (progn (pdf-view-assert-images)
+                      (list (pdf-view-active-region t))))
   (pdf-annot-add-markup-annotation list-of-edges 'highlight color property-alist))
 
 (defun pdf-annot-read-color (&optional prompt)
@@ -2431,7 +2437,7 @@ At any given point of time, only one annotation can be in edit mode."
 
 (defun pdf-annot-edit-contents-mouse (ev)
   "Edit the contents of the annotation described by mouse event EV."
-  (interactive "@e")
+  (interactive (pdf-view-interactive "@e"))
   (let* ((pos (posn-object-x-y (event-start ev)))
          (a (and pos (pdf-annot-at-position pos))))
     (unless a
@@ -2448,8 +2454,9 @@ sufficient number of characters have been read, the corresponding
 annot's annot is invoked.  Additionally, SPC may be used to
 scroll the current page."
   (interactive
-   (list (or (pdf-annot-read-annot "Activate annot (SPC scrolls): ")
-             (error "No annot selected"))))
+   (progn (pdf-view-assert-images)
+          (list (or (pdf-annot-read-annot "Activate annot (SPC scrolls): ")
+                    (error "No annot selected")))))
   (pdf-annot-activate-annotation annot))
 
 ;; TODO 'merge' this function with `pdf-links-read-link-action' into a single

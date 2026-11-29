@@ -56,17 +56,6 @@
 
 (defvar pdf-view-single-page-mode)
 
-(defvar pdf-roll--window-images-p-function
-  (lambda (window) (display-images-p (window-frame window)))
-  "Function of a window that returns non-nil if it can display images.
-The tests run in batch, where no window can, and set it to a function
-that always returns t.")
-
-(defun pdf-roll-window-images-p (window)
-  "Return non-nil if WINDOW can display the images of the pages.
-A window of a text terminal cannot."
-  (funcall pdf-roll--window-images-p-function window))
-
 (defvar pdf-roll--delay-revert nil
   "Non-nil while a page render is waiting on the epdfinfo process.
 `pdf-roll-initialize' postpones its work while this is set.")
@@ -293,7 +282,7 @@ not supported.  Delete the overlays of the windows no longer live."
       (delete-char -1)
       (set-buffer-modified-p nil)))
   (cond
-   ((not (pdf-roll-window-images-p win))
+   ((not (pdf-view-window-images-p win))
     (unless (pdf-roll--pos-overlay 1 win 'pdf-roll-text-terminal)
       (let ((o (make-overlay (point-min) (point-max))))
         (overlay-put o 'category 'pdf-roll-text-terminal)
@@ -358,7 +347,7 @@ scrolled at all."
 It should be added to `pre-redisplay-functions' buffer locally.
 A window that cannot display images, as in a text terminal, shows the
 message of `pdf-roll-new-window-function' at the top, and draws no page."
-  (if (pdf-roll-window-images-p win)
+  (if (pdf-view-window-images-p win)
       (pdf-roll--pre-redisplay-pages win)
     (with-demoted-errors "Error in image roll pre-redisplay: %S"
       (pdf-roll-new-window-function win)
@@ -417,15 +406,16 @@ message of `pdf-roll-new-window-function' at the top, and draws no page."
 ;;; Page navigation commands
 (defun pdf-roll-goto-page-start ()
   "Go to the start of the first displayed page."
-  (interactive)
+  (interactive (pdf-view-interactive nil))
   (pdf-roll-set-vscroll 0 nil))
 
 (defun pdf-roll-goto-page (page &optional window)
   "Go to PAGE in WINDOW."
   (interactive
-   (list (if current-prefix-arg
-             (prefix-numeric-value current-prefix-arg)
-           (read-number "Page: "))))
+   (progn (pdf-view-assert-images)
+          (list (if current-prefix-arg
+                    (prefix-numeric-value current-prefix-arg)
+                  (read-number "Page: ")))))
   (unless (and (>= page 1)
                (<= page (pdf-cache-number-of-pages)))
     (error "No such page: %d" page))
@@ -434,12 +424,12 @@ message of `pdf-roll-new-window-function' at the top, and draws no page."
 
 (defun pdf-roll-next-page (&optional n)
   "Go to next page or next Nth page."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (pdf-roll-goto-page (+ (pdf-roll-page-at-current-pos) n)))
 
 (defun pdf-roll-previous-page (&optional n)
   "Go to previous page or previous Nth page."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (pdf-roll-next-page (- n)))
 
 ;;; Scrolling Commands
@@ -449,7 +439,7 @@ Line height is determined by `frame-char-height'. When N is negative
 scroll backward instead. With a prefix arg N is its numeric value.
 
 If PIXELS is non-nil N is number of pixels instead of lines."
-  (interactive (list (prefix-numeric-value current-prefix-arg)))
+  (interactive (pdf-view-interactive "p"))
   (setq n (or n 1))
   (setq window (or window (selected-window)))
   (if (> 0 n)
@@ -478,7 +468,7 @@ Line height is determined by `frame-char-height'. When N is negative
 scroll forward instead. With a prefix arg N is its numeric value.
 
 If PIXELS is non-nil N is number of pixels instead of lines."
-  (interactive (list (prefix-numeric-value current-prefix-arg)))
+  (interactive (pdf-view-interactive "p"))
   (setq n (or n 1))
   (setq window (or window (selected-window)))
   (if (> 0 n)
@@ -510,14 +500,14 @@ If PIXELS is non-nil N is number of pixels instead of lines."
 
 (defun pdf-roll-scroll-screen-forward (&optional arg)
   "Scroll forward by (almost) ARG many full screens."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (pdf-roll-scroll-forward
    (- (* (window-text-height nil t) arg) (* next-screen-context-lines (frame-char-height)))
    nil t))
 
 (defun pdf-roll-scroll-screen-backward (&optional arg)
   "Scroll backward by (almost) ARG many full screens."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (pdf-roll-scroll-backward
    (- (* (window-text-height nil t) arg) (* next-screen-context-lines (frame-char-height)))
    nil t))
@@ -550,7 +540,7 @@ they make a line, so that a gentle gesture, which macOS reports as no
 line at all, still scrolls.  In `pdf-view-single-page-mode' the page
 turns at its bottom and top as `pdf-view-turn-page-at-top-and-bottom'
 says."
-  (interactive "e")
+  (interactive (pdf-view-interactive "e"))
   (let ((window (posn-window (event-start event))))
     (with-selected-window (if (windowp window) window (selected-window))
       (let* ((pixels (pdf-roll--wheel-pixels event))
@@ -789,7 +779,7 @@ where the whole page is in view, any scroll turns the page."
   "Scroll a screen down the page, or ARG lines; turn the page at its bottom.
 Without ARG the page is turned at its bottom; with ARG only if
 `pdf-view-turn-page-at-top-and-bottom' is non-nil."
-  (interactive "P")
+  (interactive (pdf-view-interactive "P"))
   (pdf-view-single-page--scroll
    (if arg
        (* (prefix-numeric-value arg) (frame-char-height))
@@ -801,7 +791,7 @@ Without ARG the page is turned at its bottom; with ARG only if
   "Scroll a screen up the page, or ARG lines; turn the page at its top.
 Without ARG the page is turned at its top; with ARG only if
 `pdf-view-turn-page-at-top-and-bottom' is non-nil."
-  (interactive "P")
+  (interactive (pdf-view-interactive "P"))
   (pdf-view-single-page--scroll
    (- (if arg
           (* (prefix-numeric-value arg) (frame-char-height))
@@ -812,14 +802,14 @@ Without ARG the page is turned at its top; with ARG only if
 (defun pdf-view-single-page-next-line (&optional arg)
   "Scroll ARG lines down the page.
 At its bottom turn the page if `pdf-view-turn-page-at-top-and-bottom'."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (pdf-view-single-page--scroll (* (or arg 1) (frame-char-height))
                                 pdf-view-turn-page-at-top-and-bottom))
 
 (defun pdf-view-single-page-previous-line (&optional arg)
   "Scroll ARG lines up the page.
 At its top turn the page if `pdf-view-turn-page-at-top-and-bottom'."
-  (interactive "p")
+  (interactive (pdf-view-interactive "p"))
   (pdf-view-single-page--scroll (- (* (or arg 1) (frame-char-height)))
                                 pdf-view-turn-page-at-top-and-bottom))
 
