@@ -5,6 +5,7 @@
 
 ** Fixes
 - Visiting a PDF whose annotations have a newer automatic save asks whether to recover them; it used to only warn, and the warning was easy to miss.  The next change of an annotation writes over the automatic save, and saving the PDF deletes it, so the changes in it were lost.  On no, =M-x pdf-annot-recover-unsaved= still recovers them until the next change.
+- Saving a PDF deletes the automatic save of its annotations only if the buffer wrote it since the PDF was last saved, as Emacs does for its own auto-save files.  A save deleted it always, also the automatic save of an earlier session whose changes were not recovered.  A revert keeps it, and killing the buffer with ~kill-buffer-delete-auto-save-files~ non-nil asks before deleting it, as Emacs does.
 - Annotations put back after a crash of epdfinfo, by ~pdf-annot-apply-unsaved~ or by ~pdf-annot-recover-unsaved~ are at the place they were.  A highlight grew by a line, above and below, each time it was put back.  It needs epdfinfo 1.3.0.
 - ~pdf-annot-apply-unsaved~ and ~pdf-annot-recover-unsaved~ draw the changed pages again; they showed the images from before the changes until the pages were drawn for another reason.
 - =pdf-annot.el= loads =pdf-links.el=, whose functions ~pdf-annot-edit~ uses to pick an annotation.  Native compilation no longer warns that they are not known to be defined, and ~pdf-annot-edit~ works when =pdf-links= was not loaded yet.

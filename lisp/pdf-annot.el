@@ -1048,9 +1048,10 @@ not started again after crashes."
 
 ;; After each change of an annotation, the unsaved changes are written
 ;; to the auto-save file of the PDF's annotations, in the format of
-;; `pdf-annot-write-unsaved'.  It is deleted when the PDF is saved or
-;; reverted.  Visiting a PDF whose auto-save file is newer asks whether
-;; to recover the changes; `pdf-annot-recover-unsaved' puts them back.
+;; `pdf-annot-write-unsaved'.  Saving the PDF deletes it if the buffer
+;; wrote it since it was last saved, as Emacs does for its own auto-save
+;; files.  Visiting a PDF whose auto-save file is newer asks whether to
+;; recover the changes; `pdf-annot-recover-unsaved' puts them back.
 ;; Stage 4 of the design.
 
 (defun pdf-annot--auto-save-file-name (&optional buffer)
@@ -1063,6 +1064,12 @@ e.g. #FILE.pdf.annotations.eld#, in the place
       (when pdf
         (let ((buffer-file-name (concat pdf ".annotations.eld")))
           (make-auto-save-file-name))))))
+
+(defvar-local pdf-annot--auto-saved nil
+  "Non-nil if the buffer wrote its auto-save file since it was saved.
+It is to the auto-save of annotations what `recent-auto-save-p' is to
+Emacs's: only then does a save delete the file.  Set in the base
+buffer.")
 
 (defun pdf-annot--auto-save (&optional table)
   "Write the unsaved changes of TABLE to the auto-save file, or delete it.
@@ -1083,28 +1090,53 @@ must not stop the change that came first."
                file nil
                "It was written by the automatic save, after a change of an
 annotation, and is deleted when the PDF is saved.  In a buffer
-visiting the PDF, M-x pdf-annot-recover-unsaved puts the changes back."))))
-         ((file-exists-p file)
+visiting the PDF, M-x pdf-annot-recover-unsaved puts the changes back."))
+            (with-current-buffer (or (buffer-base-buffer) (current-buffer))
+              (setq pdf-annot--auto-saved t))))
+         ;; No change left: the file holds this buffer's changes, which
+         ;; were undone.
+         ((and (buffer-local-value 'pdf-annot--auto-saved
+                                   (or (buffer-base-buffer) (current-buffer)))
+               (file-exists-p file))
           (delete-file file)))
       (error
        (message "Could not auto-save the annotations of %s: %s"
                 (buffer-name) (error-message-string err))))))
 
-(defun pdf-annot--auto-save-delete ()
-  "Delete the auto-save file of the current buffer's annotations.
-It is on `after-save-hook' and `after-revert-hook', and on
-`kill-buffer-hook' if `kill-buffer-delete-auto-save-files' is non-nil."
+(defun pdf-annot--auto-save-delete (&optional force)
+  "Delete the auto-save file of the current buffer's annotations, as
+`delete-auto-save-file-if-necessary' does Emacs's: only if
+`delete-auto-save-files' is non-nil and, unless FORCE is non-nil, the
+buffer wrote the file since it was saved.  It is on `after-save-hook'."
   (when (pdf-annot--table-buffer-p (current-buffer))
-    (let ((file (pdf-annot--auto-save-file-name)))
-      (when (and file (file-exists-p file))
-        (delete-file file)))))
+    (with-current-buffer (or (buffer-base-buffer) (current-buffer))
+      (let ((file (pdf-annot--auto-save-file-name)))
+        (when (and file delete-auto-save-files
+                   (or force pdf-annot--auto-saved)
+                   (file-exists-p file))
+          (delete-file file))
+        (setq pdf-annot--auto-saved nil)))))
+
+(defun pdf-annot--auto-save-forget ()
+  "Take the buffer as not auto-saved since it was saved.
+It is on `after-revert-hook': a revert keeps the auto-save file, as it
+keeps Emacs's, and the next save does not delete it."
+  (when (pdf-annot--table-buffer-p (current-buffer))
+    (with-current-buffer (or (buffer-base-buffer) (current-buffer))
+      (setq pdf-annot--auto-saved nil))))
 
 (defun pdf-annot--auto-save-delete-on-kill ()
-  "Delete the auto-save file on killing the buffer, as Emacs does for
-its own if `kill-buffer-delete-auto-save-files' is non-nil."
+  "Offer to delete the auto-save file on killing the buffer, as Emacs
+does for its own if `kill-buffer-delete-auto-save-files' is non-nil:
+only if the buffer wrote it since it was saved."
   (when (and (bound-and-true-p kill-buffer-delete-auto-save-files)
+             delete-auto-save-files
              ;; An indirect buffer leaves its base buffer the changes.
-             (not (buffer-base-buffer)))
+             (not (buffer-base-buffer))
+             pdf-annot--auto-saved
+             (let ((file (pdf-annot--auto-save-file-name)))
+               (and file (file-exists-p file)))
+             (yes-or-no-p "Delete auto-save file? "))
     (pdf-annot--auto-save-delete)))
 
 (defun pdf-annot--auto-save-newer ()
@@ -1246,7 +1278,7 @@ annotations anew when it opens the document again."
 (add-hook 'pdf-info-annotation-change-functions #'pdf-annot--table-note-change)
 (add-hook 'after-save-hook #'pdf-annot--table-mark-saved)
 (add-hook 'after-save-hook #'pdf-annot--auto-save-delete)
-(add-hook 'after-revert-hook #'pdf-annot--auto-save-delete)
+(add-hook 'after-revert-hook #'pdf-annot--auto-save-forget)
 (add-hook 'kill-buffer-hook #'pdf-annot--auto-save-delete-on-kill)
 (add-hook 'pdf-info-restore-document-functions #'pdf-annot--table-restore)
 (add-hook 'pdf-info-unrestored-document-functions

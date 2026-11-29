@@ -754,22 +754,50 @@ a save deletes it, and so does undoing the only change."
       (should (file-exists-p (pdf-annot-test-auto-save-file)))
       (kill-local-variable 'auto-save-default))))
 
-(ert-deftest pdf-annot-auto-save-deleted-on-revert-kept-on-kill ()
-  "A revert drops the changes and deletes the file.  A kill keeps it,
-unless `kill-buffer-delete-auto-save-files' says otherwise."
+(ert-deftest pdf-annot-auto-save-kept-on-revert-and-kill ()
+  "A revert drops the changes and keeps the file, as Emacs keeps its own;
+the next save does not delete it.  A kill keeps it too, unless
+`kill-buffer-delete-auto-save-files' is non-nil and the answer is yes."
   (pdf-annot-test-with-copy
     (let ((auto-save-default t)
           (file (pdf-annot-test-auto-save-file)))
       (pdf-annot-test-add 1 0.1)
       (revert-buffer t t)
-      (should-not (file-exists-p file))
+      (should (file-exists-p file))
+      (set-buffer-modified-p t)
+      (save-buffer)
+      (should (file-exists-p file))
       (pdf-annot-test-add 1 0.1)
+      (set-buffer-modified-p nil)
       (let ((kill-buffer-delete-auto-save-files nil))
-        (set-buffer-modified-p nil)
         (pdf-annot--auto-save-delete-on-kill))
       (should (file-exists-p file))
       (let ((kill-buffer-delete-auto-save-files t))
-        (pdf-annot--auto-save-delete-on-kill))
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
+          (pdf-annot--auto-save-delete-on-kill))
+        (should (file-exists-p file))
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+          (pdf-annot--auto-save-delete-on-kill)))
+      (should-not (file-exists-p file)))))
+
+(ert-deftest pdf-annot-auto-save-of-another-session-kept-on-save ()
+  "A save deletes only the auto-save file the buffer wrote since it was
+saved, as Emacs does: the file of an earlier session stays."
+  (pdf-annot-test-with-copy
+    (let ((auto-save-default t)
+          (file (pdf-annot-test-auto-save-file)))
+      (pdf-annot-test-add 1 0.1)
+      ;; Another session's file: this buffer did not write it.
+      (setq pdf-annot--auto-saved nil)
+      (save-buffer)
+      (should (file-exists-p file))
+      ;; With `delete-auto-save-files' nil, not even this buffer's.
+      (let ((delete-auto-save-files nil))
+        (pdf-annot-test-add 1 0.2)
+        (save-buffer))
+      (should (file-exists-p file))
+      (pdf-annot-test-add 1 0.3)
+      (save-buffer)
       (should-not (file-exists-p file)))))
 
 (defmacro pdf-annot-test-after-emacs-died (&rest body)
