@@ -1038,9 +1038,9 @@ not started again after crashes."
 ;; After each change of an annotation, the unsaved changes are written
 ;; to the auto-save file of the PDF's annotations, in the format of
 ;; `pdf-annot-write-unsaved'.  It is deleted when the PDF is saved or
-;; reverted.  Visiting a PDF whose auto-save file is newer warns, and
-;; `pdf-annot-recover-unsaved' puts the changes back.  Stage 4 of the
-;; design.
+;; reverted.  Visiting a PDF whose auto-save file is newer asks whether
+;; to recover the changes; `pdf-annot-recover-unsaved' puts them back.
+;; Stage 4 of the design.
 
 (defun pdf-annot--auto-save-file-name (&optional buffer)
   "Return the auto-save file of the annotations of BUFFER's PDF, or nil.
@@ -1096,18 +1096,49 @@ its own if `kill-buffer-delete-auto-save-files' is non-nil."
              (not (buffer-base-buffer)))
     (pdf-annot--auto-save-delete)))
 
-;;;###autoload
-(defun pdf-annot--auto-save-check ()
-  "Warn if the PDF of the current buffer has a newer auto-save file.
-`pdf-view-mode' calls this."
+(defun pdf-annot--auto-save-newer ()
+  "Return the auto-save file of the current buffer's annotations if it
+is newer than the PDF, or nil.  An indirect buffer visits no file, and
+so has none."
   (let ((file (pdf-annot--auto-save-file-name))
         (pdf (buffer-file-name)))
-    (when (and file pdf (file-exists-p file) (file-newer-than-file-p file pdf))
-      (display-warning
-       'pdf-tools
-       (format "%s has unsaved annotations from an automatic save, in %s.  \
-M-x pdf-annot-recover-unsaved puts them back."
-               (buffer-name) file)))))
+    (and file pdf (file-exists-p file) (file-newer-than-file-p file pdf)
+         file)))
+
+;;;###autoload
+(defun pdf-annot--auto-save-check ()
+  "Offer to recover the annotations of a newer auto-save file.
+`pdf-view-mode' calls this.  The question waits for a timer, so that
+it comes after the buffer is set up and shown, and a program visiting
+the PDF does not wait for the answer.  In batch Emacs, which has no one
+to answer, it only says that the file is there."
+  (when (pdf-annot--auto-save-newer)
+    (if noninteractive
+        (message "%s has unsaved annotations from an automatic save; \
+consider M-x pdf-annot-recover-unsaved"
+                 (buffer-name))
+      (run-at-time 0 nil #'pdf-annot--auto-save-ask (current-buffer)))))
+
+(defun pdf-annot--auto-save-ask (buffer)
+  "Ask whether to recover the annotations of BUFFER's auto-save file.
+On yes, `pdf-annot-recover-unsaved' puts them back, and the file stays
+until the PDF is saved.  On no, the file stays too, and the next change
+of an annotation writes over it, as Emacs's own auto-save does."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (let ((file (and (derived-mode-p 'pdf-view-mode)
+                       (pdf-annot--auto-save-newer))))
+        (when file
+          (if (y-or-n-p
+               (format "%s has unsaved annotations from an automatic \
+save (%s); recover them? "
+                       (buffer-name)
+                       (format-time-string
+                        "%F %R" (file-attribute-modification-time
+                                 (file-attributes file)))))
+              (pdf-annot-recover-unsaved)
+            (message "M-x pdf-annot-recover-unsaved recovers them until \
+the next change of an annotation")))))))
 
 (defun pdf-annot-recover-unsaved ()
   "Put back the unsaved annotations of the automatic save of this PDF.

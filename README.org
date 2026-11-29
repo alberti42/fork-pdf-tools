@@ -808,7 +808,7 @@ To have backups of PDFs while ~make-backup-files~ is nil:
 :PROPERTIES:
 :ID:       5F3921C6-2593-4848-B0A5-F4295CC4B265
 :END:
-Yes, if ~auto-save-default~ is non-nil, which is its default. After each change of an annotation, the unsaved changes are written to the auto-save file =#FILE.pdf.annotations.eld#=, where Emacs puts its other auto-save files. A save or a revert deletes it. If Emacs crashed, visiting the PDF warns, and =M-x pdf-annot-recover-unsaved= puts the changes back.
+Yes, if ~auto-save-default~ is non-nil, which is its default. After each change of an annotation, the unsaved changes are written to the auto-save file =#FILE.pdf.annotations.eld#=, where Emacs puts its other auto-save files. A save or a revert deletes it. If Emacs crashed, visiting the PDF asks whether to recover the changes. On no, =M-x pdf-annot-recover-unsaved= still puts them back, until the next change of an annotation writes over the file.
 
 To have no auto-save of annotations while keeping it for other files:
 #+begin_src elisp

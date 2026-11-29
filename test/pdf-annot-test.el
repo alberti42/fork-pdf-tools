@@ -747,36 +747,85 @@ unless `kill-buffer-delete-auto-save-files' says otherwise."
         (pdf-annot--auto-save-delete-on-kill))
       (should-not (file-exists-p file)))))
 
+(defmacro pdf-annot-test-after-emacs-died (&rest body)
+  "Make changes in a copy of test.pdf, let Emacs die, and run BODY in a
+buffer visiting the PDF again.  PDF is its file, EXPECTED the
+annotations the changes give, UNSAVED the changes, FILE the auto-save
+file.  The question `pdf-annot--auto-save-check' asks from a timer is
+not asked: BODY calls `pdf-annot--auto-save-ask'."
+  (declare (indent 0) (debug t))
+  `(pdf-annot-test-with-copy
+     (let* ((auto-save-default t)
+            (pdf (buffer-file-name))
+            (expected (pdf-annot-test-make-changes))
+            (unsaved (pdf-annot-test-unsaved))
+            (file (pdf-annot-test-auto-save-file))
+            (timers nil))
+       (should (file-exists-p file))
+       ;; Emacs dies: the buffer goes without a save, nothing else runs.
+       (set-buffer-modified-p nil)
+       (let (kill-buffer-hook) (kill-buffer))
+       ;; The next Emacs starts its own server.
+       (pdf-info-quit nil t)
+       (pdf-info-process-assert-running t)
+       (set-file-times file (time-add nil 10))
+       (cl-letf (((symbol-function 'run-at-time)
+                  (lambda (_time _repeat function &rest args)
+                    (push (cons function args) timers))))
+         (with-current-buffer (let ((noninteractive nil))
+                                (find-file-noselect pdf))
+           (unless (derived-mode-p 'pdf-view-mode)
+             (let ((noninteractive nil)) (pdf-view-mode)))
+           (should (member (list 'pdf-annot--auto-save-ask (current-buffer))
+                           timers))
+           (should-not (buffer-modified-p))
+           (unwind-protect
+               (progn ,@body)
+             (set-buffer-modified-p nil)
+             (let (kill-buffer-hook) (kill-buffer))))))))
+
 (ert-deftest pdf-annot-auto-save-recovered-after-emacs-died ()
-  "After Emacs died with unsaved annotations, visiting the PDF warns, and
-`pdf-annot-recover-unsaved' puts them back."
+  "After Emacs died with unsaved annotations, visiting the PDF asks
+whether to recover them; yes puts them back, and the file stays until
+the PDF is saved."
+  (pdf-annot-test-after-emacs-died
+    (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t)))
+      (pdf-annot--auto-save-ask (current-buffer)))
+    (should (equal unsaved (pdf-annot-test-unsaved)))
+    (should (buffer-modified-p))
+    (should (file-exists-p file))
+    (save-buffer)
+    (should (equal expected (pdf-annot-test-saved-file pdf)))
+    (should-not (file-exists-p file))))
+
+(ert-deftest pdf-annot-auto-save-not-recovered-on-no ()
+  "No leaves the buffer as it is and keeps the file, from which
+`pdf-annot-recover-unsaved' still puts the changes back."
+  (pdf-annot-test-after-emacs-died
+    (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) nil)))
+      (pdf-annot--auto-save-ask (current-buffer)))
+    (should-not (pdf-annot-test-unsaved))
+    (should-not (buffer-modified-p))
+    (should (file-exists-p file))
+    (pdf-annot-recover-unsaved)
+    (should (equal unsaved (pdf-annot-test-unsaved)))))
+
+(ert-deftest pdf-annot-auto-save-only-a-message-in-batch ()
+  "In batch Emacs, visiting a PDF with a newer auto-save file only says
+so: nobody is there to answer."
   (pdf-annot-test-with-copy
-    (let* ((auto-save-default t)
-           (warning-minimum-log-level :debug)
-           (pdf (buffer-file-name))
-           (expected (pdf-annot-test-make-changes))
-           (unsaved (pdf-annot-test-unsaved))
-           (file (pdf-annot-test-auto-save-file)))
-      (should (file-exists-p file))
-      ;; Emacs dies: the buffer goes without a save, nothing else runs.
-      (set-buffer-modified-p nil)
-      (let (kill-buffer-hook) (kill-buffer))
-      ;; The next Emacs starts its own server.
-      (pdf-info-quit nil t)
-      (pdf-info-process-assert-running t)
-      (when (get-buffer "*Warnings*") (kill-buffer "*Warnings*"))
+    (let ((auto-save-default t)
+          (file (pdf-annot-test-auto-save-file))
+          (timers nil)
+          (messages nil))
+      (pdf-annot-test-add 1 0.1)
       (set-file-times file (time-add nil 10))
-      (with-current-buffer (find-file-noselect pdf)
-        (unless (derived-mode-p 'pdf-view-mode) (pdf-view-mode))
-        (should (string-match-p "pdf-annot-recover-unsaved"
-                                (with-current-buffer "*Warnings*"
-                                  (buffer-string))))
-        (should-not (buffer-modified-p))
-        (pdf-annot-recover-unsaved)
-        (should (equal unsaved (pdf-annot-test-unsaved)))
-        (should (buffer-modified-p))
-        (save-buffer)
-        (should (equal expected (pdf-annot-test-saved-file pdf)))
-        (should-not (file-exists-p file))
-        (set-buffer-modified-p nil)
-        (let (kill-buffer-hook) (kill-buffer))))))
+      (cl-letf (((symbol-function 'run-at-time)
+                 (lambda (&rest args) (push args timers)))
+                ((symbol-function 'message)
+                 (lambda (format &rest args)
+                   (push (apply #'format-message format args) messages))))
+        (let ((noninteractive t))
+          (pdf-annot--auto-save-check)))
+      (should-not timers)
+      (should (string-match-p "pdf-annot-recover-unsaved" (car messages))))))
