@@ -2362,7 +2362,7 @@ annotation's contents and otherwise `org-mode'."
   (when pdf-annot-edit-contents-minor-mode
     (setq-local header-line-format
                 (substitute-command-keys "\
-Press \\[pdf-annot-edit-contents-commit] to commit your changes, \\[pdf-annot-edit-contents-abort] to abandon them."))))
+Press \\[pdf-annot-edit-contents-commit] to commit your changes, \\[pdf-annot-edit-contents-save] to commit them and save the PDF, \\[pdf-annot-edit-contents-abort] to abandon them."))))
 
 (put 'pdf-annot-edit-contents-minor-mode 'permanent-local t)
 

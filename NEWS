@@ -1,7 +1,7 @@
 -*- org -*-
 * Version 2.1.1 (unreleased)
 ** C-x C-s in the edit buffer of an annotation saves the PDF
-- =C-x C-s= in the buffer that edits the contents of an annotation writes the contents into the annotation, as =C-c C-c= does, and saves the PDF.  The buffer stays open.  It asked for a file to write the text into.
+- =C-x C-s= in the buffer that edits the contents of an annotation writes the contents into the annotation, as =C-c C-c= does, and saves the PDF.  The buffer stays open, and its header line names the key.  It asked for a file to write the text into.
 
 ** Fixes
 - A window in a text terminal shows "PDF preview is not supported in a text terminal." at the top of a PDF buffer, and no page is rendered for it.  It showed gray stripes, one for each margin between two pages.  A window of a graphical frame on the same buffer, e.g. of another =emacsclient= of the same daemon, shows the pages.
