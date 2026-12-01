@@ -257,6 +257,32 @@ another annotation leaves the buffer open."
       (pdf-annot-delete a)
       (should-not (buffer-live-p edit)))))
 
+;;; Saving from the edit buffer
+
+(ert-deftest pdf-annot-edit-contents-save-saves-the-pdf ()
+  "C-x C-s in the edit buffer commits the contents and saves the PDF.
+
+The edit buffer stays open.  Without a change to the contents the PDF
+is saved too."
+  (pdf-annot-test-with-copy
+    (let* ((a (pdf-annot-test-add 1 0.1))
+           (pdf (current-buffer))
+           (edit (pdf-annot-edit-contents-noselect a)))
+      (with-current-buffer edit
+        (insert "a note")
+        (call-interactively (key-binding (kbd "C-x C-s")))
+        (should-not (buffer-modified-p)))
+      (should (buffer-live-p edit))
+      (should-not (buffer-modified-p pdf))
+      (should (equal "a note"
+                     (pdf-annot-get (pdf-annot-getannot (pdf-annot-get-id a))
+                                    'contents)))
+      (pdf-annot-test-add 1 0.2)
+      (should (buffer-modified-p pdf))
+      (with-current-buffer edit
+        (call-interactively (key-binding (kbd "C-x C-s"))))
+      (should-not (buffer-modified-p pdf)))))
+
 (ert-deftest pdf-annot-first-change-is-recorded-against-the-file ()
   "The table is read before the first change, so that change counts.
 

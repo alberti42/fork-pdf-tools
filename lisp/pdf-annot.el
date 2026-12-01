@@ -2353,6 +2353,7 @@ annotation's contents and otherwise `org-mode'."
     (define-key kmap (kbd "C-c C-c") #'pdf-annot-edit-contents-commit)
     (define-key kmap (kbd "C-c C-q") #'pdf-annot-edit-contents-abort)
     (define-key kmap (kbd "C-c C-k") #'pdf-annot-edit-contents-abort)
+    (define-key kmap [remap save-buffer] #'pdf-annot-edit-contents-save)
     kmap))
 
 (define-minor-mode pdf-annot-edit-contents-minor-mode
@@ -2399,6 +2400,18 @@ contents. Else just bury the buffers."
   "Save the change made to the current annotation."
   (interactive)
   (pdf-annot-edit-contents-finalize t))
+
+(defun pdf-annot-edit-contents-save ()
+  "Save the change made to the current annotation, and save the PDF.
+
+The edit buffer stays open.  The PDF is saved also when the contents
+were not changed."
+  (interactive)
+  (when pdf-annot-edit-contents--annotation
+    (pdf-annot-edit-contents-save-annotation)
+    (with-current-buffer (pdf-annot-get-buffer
+                          pdf-annot-edit-contents--annotation)
+      (save-buffer))))
 
 (defun pdf-annot-edit-contents-abort ()
   "Abort the change made to the current annotation."
