@@ -227,6 +227,36 @@ Also after a change made with the functions of pdf-info directly."
     (save-buffer)
     (should-not (buffer-modified-p))))
 
+;;; The edit buffer of a deleted annotation
+
+(ert-deftest pdf-annot-delete-closes-its-edit-buffer ()
+  "Deleting an annotation closes the buffer that edits its contents.
+
+The changes not committed are discarded without asking.  Deleting
+another annotation leaves the buffer open."
+  (pdf-annot-test-with-pdf
+    (let* ((a (pdf-annot-test-add 1 0.1))
+           (b (pdf-annot-test-add 1 0.2))
+           (edit (pdf-annot-edit-contents-noselect a))
+           (window (display-buffer edit)))
+      (with-current-buffer edit (insert "not committed"))
+      (pdf-annot-delete b)
+      (should (buffer-live-p edit))
+      (should (eq edit (window-buffer window)))
+      (cl-letf (((symbol-function 'y-or-n-p)
+                 (lambda (&rest _) (error "Asked"))))
+        (pdf-annot-delete a))
+      (should-not (buffer-live-p edit)))))
+
+(ert-deftest pdf-annot-delete-kills-its-edit-buffer-not-shown ()
+  "Deleting an annotation kills its edit buffer also when no window shows it."
+  (pdf-annot-test-with-pdf
+    (let* ((a (pdf-annot-test-add 1 0.1))
+           (edit (pdf-annot-edit-contents-noselect a)))
+      (with-current-buffer edit (insert "not committed"))
+      (pdf-annot-delete a)
+      (should-not (buffer-live-p edit)))))
+
 (ert-deftest pdf-annot-first-change-is-recorded-against-the-file ()
   "The table is read before the first change, so that change counts.
 

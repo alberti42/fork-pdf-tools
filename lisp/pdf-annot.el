@@ -1469,6 +1469,7 @@ This function always returns nil."
   (with-current-buffer (pdf-annot-get-buffer a)
     (pdf-info-delannot
      (pdf-annot-get-id a))
+    (pdf-annot-edit-contents--close-deleted a)
     (pdf-annot-run-modified-hooks :delete a))
   (when (called-interactively-p 'any)
     (message "Annotation deleted"))
@@ -2403,6 +2404,24 @@ contents. Else just bury the buffers."
   "Abort the change made to the current annotation."
   (interactive)
   (pdf-annot-edit-contents-finalize nil t))
+
+(defun pdf-annot-edit-contents--close-deleted (a)
+  "Close the edit buffer if it shows the contents of annotation A.
+
+A was deleted.  Discard the changes not committed, as
+`pdf-annot-edit-contents-abort' does, and kill the buffer.
+Call this in A's buffer."
+  (let ((buffer pdf-annot-edit-contents--buffer))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (when (and pdf-annot-edit-contents--annotation
+                   (equal (pdf-annot-get-id a)
+                          (pdf-annot-get-id
+                           pdf-annot-edit-contents--annotation)))
+          (pdf-annot-edit-contents-finalize nil t)
+          ;; `quit-window' kills it only if a window showed it.
+          (when (buffer-live-p buffer)
+            (kill-buffer buffer)))))))
 
 (defun pdf-annot-edit-contents-noselect (a)
   "Internal function to setup all prerequisites for editing annotation A.

@@ -3,6 +3,7 @@
 ** Fixes
 - A window in a text terminal shows "PDF preview is not supported in a text terminal." at the top of a PDF buffer, and no page is rendered for it.  It showed gray stripes, one for each margin between two pages.  A window of a graphical frame on the same buffer, e.g. of another =emacsclient= of the same daemon, shows the pages.
 - In a window of a text terminal, the commands that need the pages stop with "PDF preview is not supported in a text terminal", run by a key or by =M-x=, before they prompt.  The commands of page navigation, scrolling, zoom, rotation, slices and the region, those that add or edit an annotation, follow a link or go back in the history do.  Called from Lisp, they run as before.
+- Deleting an annotation closes the buffer that edits its contents, as =C-c C-k= in that buffer does; the changes not committed with =C-c C-c= are discarded without asking.  The buffer stayed open, and =C-c C-c= in it then failed with "No such annotation".
 
 * Version 2.1.0
 ** The repository is alberti42/pdf-tools
